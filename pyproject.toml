@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "abenext_merchant"
+version = "0.1.0"
+description = "Merchant management and smart support for Frappe v15"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools.packages.find]
+include = ["abenext_merchant*"]
+
+[tool.setuptools.package-data]
+abenext_merchant = ["modules.txt", "patches.txt", "public/**/*", "templates/**/*", "fixtures/*.json"]
