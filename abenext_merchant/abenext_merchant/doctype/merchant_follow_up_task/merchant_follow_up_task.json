@@ -1,0 +1,393 @@
+{
+ "actions": [],
+ "allow_auto_repeat": 1,
+ "autoname": "autoincrement",
+ "creation": "2026-12-12 11:44:56.688589",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "task_name",
+  "assigned_to",
+  "master_data",
+  "mid_number",
+  "description",
+  "notes",
+  "status",
+  "follow_up",
+  "progress",
+  "task_type",
+  "due_date",
+  "follow_up_timezone",
+  "priority",
+  "completed_at",
+  "follow_up_utc",
+  "notified_schedule",
+  "checklist_json",
+  "sla_hours",
+  "sla_deadline",
+  "escalation_to",
+  "escalated_deadline",
+  "recurrence",
+  "next_occurrence",
+  "recurrence_key",
+  "recurrence_source",
+  "additional_assignees",
+  "managed_task_shares",
+  "feedback_rating",
+  "feedback_notes",
+  "archived",
+  "auto_repeat",
+  "support_channel",
+  "support_request_type",
+  "source_issue",
+  "source_communication",
+  "customer_email",
+  "customer_updates_enabled",
+  "feedback_source",
+  "rating_communication"
+ ],
+ "fields": [
+  {
+   "fieldname": "task_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Subject",
+   "reqd": 1
+  },
+  {
+   "fieldname": "assigned_to",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Assigned To",
+   "options": "User",
+   "reqd": 1
+  },
+  {
+   "fieldname": "master_data",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Master Data",
+   "options": "Master Data",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "master_data.mid_number",
+   "fieldname": "mid_number",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "MID Number",
+   "read_only": 1
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description"
+  },
+  {
+   "fieldname": "notes",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Notes",
+   "no_copy": 1
+  },
+  {
+   "default": "Open",
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Status",
+   "no_copy": 1,
+   "options": "Open\nIn Progress\nCompleted\nCancelled",
+   "reqd": 1
+  },
+  {
+   "fieldname": "follow_up",
+   "fieldtype": "Datetime",
+   "in_list_view": 1,
+   "label": "Follow-up Meeting",
+   "no_copy": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "progress",
+   "fieldtype": "Percent",
+   "label": "Progress",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "task_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Task Type",
+   "options": "Merchant Task Type"
+  },
+  {
+   "fieldname": "due_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Due Date",
+   "no_copy": 1
+  },
+  {
+   "description": "IANA time zone for the local follow-up date and time; used by the Merchant Task Management reminder.",
+   "fieldname": "follow_up_timezone",
+   "fieldtype": "Data",
+   "label": "Follow-up Time Zone",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "Medium",
+   "fieldname": "priority",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Priority",
+   "options": "Low\nMedium\nHigh\nUrgent"
+  },
+  {
+   "fieldname": "completed_at",
+   "fieldtype": "Datetime",
+   "label": "Completed At",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "follow_up_utc",
+   "fieldtype": "Datetime",
+   "label": "Follow-up UTC",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "notified_schedule",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Notified Schedule",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "checklist_json",
+   "fieldtype": "Code",
+   "label": "Task Checklist",
+   "options": "JSON"
+  },
+  {
+   "default": "0",
+   "description": "0 = task type or priority default",
+   "fieldname": "sla_hours",
+   "fieldtype": "Float",
+   "label": "SLA Hours",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "sla_deadline",
+   "fieldtype": "Datetime",
+   "label": "SLA Deadline (server time)",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "escalation_to",
+   "fieldtype": "Link",
+   "ignore_user_permissions": 1,
+   "label": "Escalate To",
+   "no_copy": 1,
+   "options": "User"
+  },
+  {
+   "fieldname": "escalated_deadline",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Last Escalated Deadline",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "None",
+   "fieldname": "recurrence",
+   "fieldtype": "Select",
+   "label": "Recurrence",
+   "no_copy": 1,
+   "options": "None\nDaily\nWeekly\nMonthly"
+  },
+  {
+   "fieldname": "next_occurrence",
+   "fieldtype": "Date",
+   "label": "Next Recurring Date",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "recurrence_key",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Recurrence Key",
+   "no_copy": 1,
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "recurrence_source",
+   "fieldtype": "Data",
+   "label": "Recurring Source",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "One enabled system user ID per line. Managed by administrators.",
+   "fieldname": "additional_assignees",
+   "fieldtype": "Small Text",
+   "label": "Additional Assignees"
+  },
+  {
+   "fieldname": "managed_task_shares",
+   "fieldtype": "Small Text",
+   "hidden": 1,
+   "label": "Managed Task Shares",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "0 = not collected; 1 to 5 = customer rating",
+   "fieldname": "feedback_rating",
+   "fieldtype": "Int",
+   "label": "Customer Rating",
+   "no_copy": 1,
+   "non_negative": 1
+  },
+  {
+   "fieldname": "feedback_notes",
+   "fieldtype": "Small Text",
+   "label": "Customer Feedback",
+   "no_copy": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "archived",
+   "fieldtype": "Check",
+   "in_standard_filter": 1,
+   "label": "Archived",
+   "no_copy": 1
+  },
+  {
+   "fieldname": "auto_repeat",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Auto Repeat Schedule",
+   "no_copy": 1,
+   "options": "Auto Repeat",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "default": "Manual",
+   "fieldname": "support_channel",
+   "fieldtype": "Select",
+   "label": "Request Channel",
+   "no_copy": 1,
+   "options": "Manual\nEmail\nWhatsApp",
+   "read_only": 1
+  },
+  {
+   "default": "Issue",
+   "fieldname": "support_request_type",
+   "fieldtype": "Select",
+   "label": "Request Type",
+   "no_copy": 1,
+   "options": "Issue\nTalk to Support",
+   "read_only": 1
+  },
+  {
+   "fieldname": "source_issue",
+   "fieldtype": "Link",
+   "label": "Incoming Support Issue",
+   "no_copy": 1,
+   "options": "Issue",
+   "read_only": 1,
+   "unique": 1
+  },
+  {
+   "fieldname": "source_communication",
+   "fieldtype": "Link",
+   "label": "Incoming Communication",
+   "no_copy": 1,
+   "options": "Communication",
+   "read_only": 1
+  },
+  {
+   "fieldname": "customer_email",
+   "fieldtype": "Data",
+   "label": "Registered Customer Email",
+   "no_copy": 1,
+   "options": "Email",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "customer_updates_enabled",
+   "fieldtype": "Check",
+   "label": "Send Customer Updates",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "feedback_source",
+   "fieldtype": "Select",
+   "label": "Rating Source",
+   "no_copy": 1,
+   "options": "\nStaff\nEmail\nWhatsApp",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rating_communication",
+   "fieldtype": "Link",
+   "label": "Rating Reply",
+   "no_copy": 1,
+   "options": "Communication",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-13 10:36:46.502848",
+ "modified_by": "Administrator",
+ "module": "Abenext Merchant",
+ "name": "Merchant Follow Up Task",
+ "naming_rule": "Autoincrement",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "export": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Ariipay",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "search_fields": "task_name,mid_number,assigned_to,status",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "task_name",
+ "track_changes": 1
+}

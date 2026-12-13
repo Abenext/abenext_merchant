@@ -1,0 +1,94 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-13 09:58:51.401466",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "email_intake_enabled",
+  "support_email_account",
+  "default_assigned_to",
+  "customer_email_updates",
+  "customer_email_ratings",
+  "whatsapp_configuration",
+  "whatsapp_business_number",
+  "whatsapp_status"
+ ],
+ "fields": [
+  {
+   "default": "0",
+   "description": "Requires a dedicated incoming Email Account configured to append to Issue. Enable only after testing.",
+   "fieldname": "email_intake_enabled",
+   "fieldtype": "Check",
+   "label": "Enable email-to-task intake"
+  },
+  {
+   "fieldname": "support_email_account",
+   "fieldtype": "Link",
+   "label": "Dedicated Support Mailbox",
+   "options": "Email Account"
+  },
+  {
+   "fieldname": "default_assigned_to",
+   "fieldtype": "Link",
+   "label": "Default Support Assignee",
+   "options": "User"
+  },
+  {
+   "default": "0",
+   "description": "Only matched registered merchant email addresses; enable after selecting the support sender and testing all three notifications.",
+   "fieldname": "customer_email_updates",
+   "fieldtype": "Check",
+   "label": "Allow customer status emails"
+  },
+  {
+   "default": "0",
+   "description": "Use only with the dedicated inbound mailbox and verified email authentication. Only replies to the completion thread are eligible.",
+   "fieldname": "customer_email_ratings",
+   "fieldtype": "Check",
+   "label": "Accept customer ratings by email reply"
+  },
+  {
+   "fieldname": "whatsapp_configuration",
+   "fieldtype": "Section Break",
+   "label": "WhatsApp Integration"
+  },
+  {
+   "description": "Official WhatsApp Business Platform number. This field is informational; it does not connect the provider.",
+   "fieldname": "whatsapp_business_number",
+   "fieldtype": "Data",
+   "label": "WhatsApp Business Number (E.164)"
+  },
+  {
+   "default": "Not connected \u2014 official provider and verified webhook required.",
+   "fieldname": "whatsapp_status",
+   "fieldtype": "Data",
+   "label": "Connection Status",
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-13 10:36:17.345777",
+ "modified_by": "Administrator",
+ "module": "Abenext Merchant",
+ "name": "Merchant Support Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

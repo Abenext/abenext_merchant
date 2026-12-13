@@ -1,0 +1,80 @@
+{
+ "actions": [],
+ "allow_auto_repeat": 1,
+ "allow_rename": 1,
+ "autoname": "format:ARI-RPT-{YYYY}-{MM}-{#####}",
+ "creation": "2026-12-13 08:47:39.174201",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "report_date",
+  "report_period",
+  "report_note",
+  "auto_repeat"
+ ],
+ "fields": [
+  {
+   "default": "Today",
+   "fieldname": "report_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Report Run Date",
+   "reqd": 1
+  },
+  {
+   "default": "Daily",
+   "fieldname": "report_period",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Report Period",
+   "options": "Daily\nWeekly\nMonthly",
+   "reqd": 1
+  },
+  {
+   "default": "Management-only PDF: prior completed reporting period and current pending/follow-up snapshot.",
+   "fieldname": "report_note",
+   "fieldtype": "Small Text",
+   "label": "Report Scope",
+   "read_only": 1
+  },
+  {
+   "fieldname": "auto_repeat",
+   "fieldtype": "Link",
+   "label": "Auto Repeat",
+   "no_copy": 1,
+   "options": "Auto Repeat",
+   "print_hide": 1,
+   "read_only": 1
+  }
+ ],
+ "grid_page_length": 50,
+ "index_web_pages_for_search": 1,
+ "links": [],
+ "modified": "2026-12-13 10:36:53.839797",
+ "modified_by": "Administrator",
+ "module": "Abenext Merchant",
+ "name": "Merchant Management PDF Report",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "protect_attached_files": 1,
+ "row_format": "Dynamic",
+ "rows_threshold_for_grid_search": 20,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "report_date",
+ "track_changes": 1
+}
