@@ -1,7 +1,8 @@
 """Opt-in Frappe webhook ingress; no outbound calls or task writes."""
 from .inbox import signed_events, open_store, store_events
 from .whatsapp import verify_challenge, MAX_BODY
-from .chat_store import bind_messages
+from .chat_store import bind_messages, registered_number
+from .incoming_calls import ingest as ingest_incoming
 import json
 from .call_signals import normalize as normalize_calls, store as store_calls
 
@@ -33,13 +34,19 @@ def receive(**kwargs):
         return Response("Invalid webhook", status=400, content_type="text/plain")
     # Return success only after durable commit. Failures propagate for provider retry.
     # Bind verified inbound messages once, at reception; never reassign old history.
-    bind_messages(events, frappe.get_all("Master Data", fields=["name", "cell_number", "business_phone_number"]))
+    merchants=frappe.get_all("Master Data", fields=["name", "cell_number", "business_phone_number"])
+    bind_messages(events, merchants)
     db = open_store(frappe.get_site_path("private"))
     try:
         store_events(db, events)
         if frappe.conf.get("merchant_whatsapp_call_signaling_enabled") in (1,"1",True):
             store_calls(db, normalize_calls(json.loads(req.get_data(cache=True)),
                                             frappe.conf.get("merchant_whatsapp_phone_number_id")))
+        if frappe.conf.get("merchant_whatsapp_call_incoming_enabled") in (1,"1",True):
+            test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
+            if test:
+                ingest_incoming(db,json.loads(req.get_data(cache=True)),
+                    frappe.conf.get("merchant_whatsapp_phone_number_id"),test,merchants)
     finally:
         db.close()
     return Response("EVENT_RECEIVED", content_type="text/plain")
