@@ -9,10 +9,12 @@ def interpret(data,now=None):
         return {"available":False,"permission":"unknown","provider_allows_call":False,"call_ready":False}
     permission=data.get("permission") or {}
     actions=data.get("actions") or []
+    if not isinstance(permission,dict) or not isinstance(actions,list):
+        return {"available":False,"permission":"unknown","provider_allows_call":False,"call_ready":False}
     status=permission.get("status")
     if status not in ("no_permission","temporary","permanent"):
         status="unknown"
-    expiry=permission.get("expiration_time")
+    expiry=permission.get("expiration_time",permission.get("expiration"))
     valid=status=="permanent" or (status=="temporary" and isinstance(expiry,int) and expiry>now)
     action=any(isinstance(a,dict) and a.get("action_name")=="start_call" and
                a.get("can_perform_action") is True for a in actions)

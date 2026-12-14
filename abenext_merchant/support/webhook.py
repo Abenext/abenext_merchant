@@ -2,6 +2,8 @@
 from .inbox import signed_events, open_store, store_events
 from .whatsapp import verify_challenge, MAX_BODY
 from .chat_store import bind_messages
+import json
+from .call_signals import normalize as normalize_calls, store as store_calls
 
 import frappe
 from werkzeug.wrappers import Response
@@ -35,6 +37,9 @@ def receive(**kwargs):
     db = open_store(frappe.get_site_path("private"))
     try:
         store_events(db, events)
+        if frappe.conf.get("merchant_whatsapp_call_signaling_enabled") in (1,"1",True):
+            store_calls(db, normalize_calls(json.loads(req.get_data(cache=True)),
+                                            frappe.conf.get("merchant_whatsapp_phone_number_id")))
     finally:
         db.close()
     return Response("EVENT_RECEIVED", content_type="text/plain")
