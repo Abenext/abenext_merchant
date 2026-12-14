@@ -1,4 +1,5 @@
 import unittest
+import sys
 from pathlib import Path
 from importlib.util import spec_from_file_location,module_from_spec
 from abenext_merchant.support.voice import normalize_recording
@@ -6,7 +7,11 @@ from abenext_merchant.support.calling import interpret
 
 spec=spec_from_file_location("worker_installer",Path(__file__).resolve().parents[1]/"scripts"/"install_whatsapp_worker.py")
 installer=module_from_spec(spec)
-spec.loader.exec_module(installer)
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
+try:
+    spec.loader.exec_module(installer)
+finally:
+    sys.path.pop(0)
 
 
 class VoiceDeploymentTest(unittest.TestCase):
