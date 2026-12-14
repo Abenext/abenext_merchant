@@ -8,6 +8,7 @@ import json
 import re
 
 from .routing import contact_key, event_key
+from .media import metadata, label
 
 MAX_BODY = 1024 * 1024
 MENU = ({"id": "merchant_issue", "title": "Report an Issue"},
@@ -65,9 +66,12 @@ def parse_webhook(raw, signature, secret, phone_number_id):
                         selection = str(interactive.get("button_reply", {}).get("id") or "")[:512]
                     elif interactive.get("type") == "list_reply":
                         selection = str(interactive.get("list_reply", {}).get("id") or "")[:512]
+                media = metadata(message)
+                if media:
+                    body = label(media["kind"], media["voice"]) + (": " + media["caption"] if media["caption"] else "")
                 action = {"merchant_issue": "collect_issue", "merchant_support": "callback_request"}.get(selection)
                 result.append({"source_id": source, "sender": sender, "kind": kind,
                                "body": body, "selection": selection, "action": action or "manual_review",
                                "reply_to": message.get("context", {}).get("id"),
-                               "idempotency_key": key, "timestamp": timestamp, "phone_id": str(phone_number_id)})
+                               "idempotency_key": key, "timestamp": timestamp, "phone_id": str(phone_number_id), "media": media})
     return result
