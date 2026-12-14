@@ -6,3 +6,9 @@ from .task_guard import allowed
 @frappe.whitelist(methods=["GET","POST"])
 def whatsapp_intake_allowed(issue, communication, merchant, request_type, assigned_to):
     return allowed(frappe,issue,communication,merchant,request_type,assigned_to)
+
+
+@frappe.whitelist(methods=["GET","POST"])
+def whatsapp_rating_allowed(task, communication, rating):
+    from .lifecycle import rating_allowed
+    return rating_allowed(frappe, task, communication, rating)

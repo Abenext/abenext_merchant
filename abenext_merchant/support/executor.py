@@ -11,7 +11,7 @@ import re
 import time
 
 from .automation import stage, acknowledge, initialize
-from .chat_store import claim_send, finish_send, window_open
+from .chat_store import claim_send, finish_send, window_open, opted_out
 from .inbox import open_store
 from .routing import event_key
 from .task_bridge import read_event, _matches, create_reviewed_task, _assignee
@@ -71,7 +71,7 @@ def _send(db,event,key,body,conf):
     if not enabled(conf,"send") or not enabled(conf,"chat"):
         return "review"
     now=int(time.time())
-    if has_newer_stop(db,event) or not window_open(db,event["merchant"],event["phone_id"],event["sender"],now):
+    if opted_out(db,event["merchant"],event["phone_id"],event["sender"]) or has_newer_stop(db,event) or not window_open(db,event["merchant"],event["phone_id"],event["sender"],now):
         return "review"
     version=str(conf.get("merchant_whatsapp_graph_version") or "")
     token=conf.get("merchant_whatsapp_access_token")
@@ -97,6 +97,13 @@ def execute_one(frappe,db,key):
                 or not matches[0].mid or not _assignee(frappe)):
             mark(db,key,"review")
             return "review"
+        from .lifecycle import apply_rating
+        if enabled(frappe.conf,"ratings") and event.get("reply_to"):
+            rated=apply_rating(frappe,db,event)
+            if rated:
+                frappe.db.commit()
+                mark(db,key,"done")
+                return "done"
         plan=stage(db,key,event,now)
         action=plan["action"]
         if action in {"stop","ignore"}:

@@ -6,7 +6,7 @@ import frappe
 import requests
 
 from .chat_store import (registered_number, matching_merchants, window_open,
-                         claim_send, finish_send, history)
+                         claim_send, finish_send, history, opted_out)
 from .inbox import open_store
 
 
@@ -47,7 +47,8 @@ def get_history(merchant, recipient, limit=50):
     try:
         return {"enabled":True,"messages":history(db,merchant,phone_id,recipient,limit),
                 "can_send":_enabled("merchant_whatsapp_send_enabled") and
-                           window_open(db,merchant,phone_id,recipient)}
+                           window_open(db,merchant,phone_id,recipient) and not opted_out(db,merchant,phone_id,recipient),
+                "media_enabled":_enabled("merchant_whatsapp_media_enabled")}
     finally:
         db.close()
 
@@ -86,6 +87,8 @@ def send_text(merchant, recipient, body, request_id):
     db=open_store(frappe.get_site_path("private"))
     try:
         now=int(time.time())
+        if opted_out(db,merchant,phone_id,recipient):
+            frappe.throw("Customer has opted out of WhatsApp messages")
         if not window_open(db,merchant,phone_id,recipient,now):
             frappe.throw("Customer service window closed; approved template required")
         new,state=claim_send(db,request_id,merchant,phone_id,recipient,frappe.session.user,body,now)
