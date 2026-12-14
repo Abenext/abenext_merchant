@@ -4,7 +4,7 @@
     if (!window.frappe || !frappe.call || !frappe.session || frappe.session.user === "Guest") return;
     var activeId = null, dialog = null, busy = false, pollTimer = null;
     function routeIsTarget(merchant) {
-        try { var r=frappe.get_route(); return r && r[0]==="Form" && r[1]==="Master Data" && r[2]===merchant; }
+        try { var r=frappe.get_route(); return r && r[0]==="Form" && r[1]==="Master Data" && r[2]===merchant && !(window.cur_frm && cur_frm.is_dirty && cur_frm.is_dirty()); }
         catch(e) { return false; }
     }
     function closeDialog() { if(dialog) { try { dialog.hide(); } catch(e) {} dialog=null; } }

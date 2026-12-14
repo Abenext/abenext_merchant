@@ -47,11 +47,13 @@ class IncomingTest(unittest.TestCase):
         self.assertEqual(reserve_reject(self.db,key,"M",PHONE,NUMBER,101),"wacid.test")
         self.assertIsNone(reserve_reject(self.db,key,"M",PHONE,NUMBER,101))
 
-    def test_notification_target_requires_unique_visible_match(self):
-        from abenext_merchant.support.incoming_calls import notification_target
-        self.assertEqual(notification_target(self.merchants,NUMBER),"M")
-        self.assertIsNone(notification_target(self.merchants+[{"name":"X","cell_number":"+"+NUMBER}],NUMBER))
-        self.assertIsNone(notification_target([],NUMBER))
+    def test_pending_call_requires_one_active_unexpired_record(self):
+        from abenext_merchant.support.incoming_calls import pending_call
+        self.push(now=100)
+        self.assertIsNotNone(pending_call(self.db,PHONE,NUMBER,101))
+        self.assertIsNone(pending_call(self.db,PHONE,NUMBER,126))
+        self.push(now=101)
+        self.assertIsNone(pending_call(self.db,PHONE,NUMBER,102))
     def test_ambiguous_and_expired(self):
         self.push(rows=self.merchants+[{"name":"X","cell_number":"+"+NUMBER}])
         self.push(now=101)

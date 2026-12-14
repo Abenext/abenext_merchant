@@ -134,3 +134,16 @@ def notification_target(rows,test):
     """Return a merchant only when the configured test caller maps uniquely."""
     matches=matching_merchants(rows,test)
     return next(iter(matches)) if len(matches)==1 else None
+
+def pending_call(db,phone,recipient,now=None):
+    """Return one active call for the configured test number; ambiguity fails closed."""
+    initialize(db)
+    now=int(time.time()) if now is None else now
+    rows=db.execute("""SELECT id,merchant,stamp FROM incoming_test_calls
+        WHERE phone=? AND recipient=? AND merchant IS NOT NULL AND state='ringing'
+        AND offer IS NOT NULL AND stamp BETWEEN ? AND ? ORDER BY stamp DESC LIMIT 2
+        """,(phone,recipient,now-25,now)).fetchall()
+    if len(rows)!=1:
+        return None
+    key,merchant,stamp=rows[0]
+    return {"id":key,"merchant":merchant,"expires":stamp+25}

@@ -6,8 +6,8 @@ from .chat_api import _enabled
 from .chat_store import opted_out
 from .inbox import open_store
 from .call_signals import result,renew_lease,audio_sdp
-from .incoming_calls import get_offer,reserve,transition,reserve_reject,initialize,ringing,notification_target
-from .chat_store import registered_number,matching_merchants
+from .incoming_calls import get_offer,reserve,transition,reserve_reject,initialize,pending_call
+from .chat_store import registered_number
 
 
 def context(merchant,recipient):
@@ -124,25 +124,24 @@ def pending():
     phone=str(frappe.conf.get("merchant_whatsapp_phone_number_id") or "")
     if not test or not phone:
         return {"call":None}
-    rows=frappe.get_list("Master Data",fields=[
-        "name","cell_number","business_phone_number","business_dba",
-        "corporate_name","first_name","last_name"],limit_page_length=5000)
-    merchant=notification_target(rows,test)
-    if not merchant:
-        return {"call":None}
-    doc=frappe.get_doc("Master Data",merchant)
-    doc.check_permission("read")
     db=_db()
     try:
-        if opted_out(db,merchant,phone,test):
-            return {"call":None}
-        item=ringing(db,merchant,phone,test)
+        if opted_out(db,"",phone,test):
+            pass
+        item=pending_call(db,phone,test)
         if not item:
             return {"call":None}
-        row=next((r for r in rows if r["name"]==merchant),{})
-        customer=(row.get("business_dba") or row.get("corporate_name") or
-                  " ".join(x for x in (row.get("first_name"),row.get("last_name")) if x) or merchant)
+        if opted_out(db,item["merchant"],phone,test):
+            return {"call":None}
+        try:
+            doc=frappe.get_doc("Master Data",item["merchant"])
+            doc.check_permission("read")
+        except Exception:
+            return {"call":None}
+        customer=(doc.get("business_dba") or doc.get("corporate_name") or
+                  " ".join(x for x in (doc.get("first_name"),doc.get("last_name")) if x) or doc.name)
         return {"call":{"id":item["id"],"expires":item["expires"],
-                        "merchant":merchant,"recipient":test,"customer_name":customer}}
+                        "merchant":item["merchant"],"recipient":test,
+                        "customer_name":customer}}
     finally:
         db.close()
