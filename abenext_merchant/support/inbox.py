@@ -39,7 +39,7 @@ def signed_events(raw, signature, secret, phone_id):
                     raise ValueError("Invalid status timestamp")
                 events.append({"key": event_key("WhatsApp", phone_id, source, state, timestamp),
                                "type": "status", "data": {"source_id": source, "status": state,
-                               "timestamp": int(timestamp), "recipient": recipient}})
+                               "timestamp": int(timestamp), "recipient": recipient, "phone_id": str(phone_id)}})
     return events
 
 
