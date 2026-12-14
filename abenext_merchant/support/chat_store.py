@@ -96,7 +96,8 @@ def history(db, merchant, phone_id, recipient, limit=50):
     initialize_outbox(db)
     limit = max(1, min(100, int(limit)))
     result = [{"direction":"Received", "body":m.get("body") or "",
-               "kind":m.get("kind"),"timestamp":m.get("timestamp"),"status":None}
+               "kind":m.get("kind"),"timestamp":m.get("timestamp"),"status":None,
+               "media_event":m.get("idempotency_key") if m.get("media") else None}
               for m in _incoming(db,merchant,phone_id,recipient,limit)]
     rows = db.execute("""SELECT body,created,state,provider_id FROM outbound
         WHERE merchant=? AND phone_id=? AND recipient=? ORDER BY created DESC LIMIT ?""",
@@ -112,3 +113,17 @@ def history(db, merchant, phone_id, recipient, limit=50):
         result.append({"direction":"Sent","body":body,"kind":"text","timestamp":created,
                        "status":receipt_state(receipts) or state})
     return sorted(result, key=lambda r:r["timestamp"] or 0)[-limit:]
+
+
+def opted_out(db, merchant, phone_id, recipient):
+    """Latest verified STOP/START is authoritative, including before worker processing."""
+    row=db.execute("""SELECT LOWER(TRIM(json_extract(payload,'$.body'))) FROM events
+      WHERE event_type='message' AND json_extract(payload,'$.merchant')=?
+      AND json_extract(payload,'$.phone_id')=? AND json_extract(payload,'$.sender')=?
+      AND LOWER(TRIM(json_extract(payload,'$.body'))) IN ('stop','start')
+      AND json_extract(payload,'$.kind')='text'
+      AND CAST(json_extract(payload,'$.timestamp') AS INTEGER)>0
+      AND CAST(json_extract(payload,'$.timestamp') AS INTEGER)<=?
+      ORDER BY CAST(json_extract(payload,'$.timestamp') AS INTEGER) DESC,rowid DESC LIMIT 1""",
+      (merchant,phone_id,recipient,int(time.time()))).fetchone()
+    return bool(row and row[0]=="stop")
