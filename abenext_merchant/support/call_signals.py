@@ -168,3 +168,39 @@ def view(db,request,actor,now=None):
     if data["state"]!="ended" and now-created<=180:
         data["answer"]=next((r[1] for r in events if r[0]=="answer" and r[1] and now-r[2]<=180),None)
     return data
+
+
+def renew_lease(db,request,actor,now=None):
+    initialize(db)
+    now=int(time.time()) if now is None else now
+    with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS test_call_leases (
+            request_id TEXT PRIMARY KEY,expires INTEGER NOT NULL)""")
+        # A session cannot extend beyond ten minutes. Expired leases cannot revive.
+        row=db.execute("SELECT created FROM test_calls WHERE request_id=? AND actor=? AND state='requested'",
+                       (request,actor)).fetchone()
+        if not row:
+            return False
+        end=min(now+45,row[0]+600)
+        if end<=now:
+            return False
+        old=db.execute("SELECT expires FROM test_call_leases WHERE request_id=?",(request,)).fetchone()
+        if old and old[0]<=now:
+            return False
+        db.execute("""INSERT INTO test_call_leases VALUES(?,?)
+             ON CONFLICT(request_id) DO UPDATE SET expires=excluded.expires""",(request,end))
+        return True
+
+
+def expired_calls(db,now=None):
+    initialize(db)
+    now=int(time.time()) if now is None else now
+    with db:
+        db.execute("""CREATE TABLE IF NOT EXISTS test_call_leases (
+            request_id TEXT PRIMARY KEY,expires INTEGER NOT NULL)""")
+        # Cover interrupted initial setup: an unleased known call gets 60 seconds.
+        db.execute("""INSERT OR IGNORE INTO test_call_leases
+              SELECT request_id,created+60 FROM test_calls WHERE state='requested'""")
+        return db.execute("""SELECT c.request_id,c.phone_id,c.provider_id FROM test_calls c
+           JOIN test_call_leases l ON l.request_id=c.request_id
+           WHERE c.state='requested' AND l.expires<=? AND c.provider_id IS NOT NULL""",(now,)).fetchall()

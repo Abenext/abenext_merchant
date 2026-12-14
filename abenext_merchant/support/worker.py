@@ -8,6 +8,11 @@ def tick():
     import frappe
     if frappe.session.user!="Administrator":
         raise PermissionError("Administrator required")
+    # Cleanup is independent of live worker flags, but does not create a call.
+    # Only touch the private database if call signaling was previously configured.
+    if frappe.conf.get("merchant_whatsapp_call_test_recipient"):
+        from .call_runtime_api import reap_expired
+        reap_expired()
     if not enabled(frappe.conf,"worker"):
         return {"enabled":False}
     # Separate explicit gates ensure installing the worker cannot activate it.
