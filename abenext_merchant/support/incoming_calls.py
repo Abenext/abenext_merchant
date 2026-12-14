@@ -129,3 +129,8 @@ def reserve_reject(db,key,merchant,phone,recipient,now=None):
     except Exception:
         db.rollback()
         raise
+
+def notification_target(rows,test):
+    """Return a merchant only when the configured test caller maps uniquely."""
+    matches=matching_merchants(rows,test)
+    return next(iter(matches)) if len(matches)==1 else None

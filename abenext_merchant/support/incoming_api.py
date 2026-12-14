@@ -6,7 +6,8 @@ from .chat_api import _enabled
 from .chat_store import opted_out
 from .inbox import open_store
 from .call_signals import result,renew_lease,audio_sdp
-from .incoming_calls import get_offer,reserve,transition,reserve_reject,initialize
+from .incoming_calls import get_offer,reserve,transition,reserve_reject,initialize,ringing,notification_target
+from .chat_store import registered_number,matching_merchants
 
 
 def context(merchant,recipient):
@@ -105,5 +106,43 @@ def reject(merchant,recipient,incoming_id):
         outcome="rejected" if ok(state,data) else "uncertain"
         transition(db,incoming_id,"rejecting",outcome)
         return {"state":outcome}
+    finally:
+        db.close()
+
+@frappe.whitelist(methods=["GET"])
+def pending():
+    """Return a current test-call notice only to staff who can read its Master Data."""
+    if frappe.session.user=="Guest" or not (
+        frappe.session.user=="Administrator" or
+        set(frappe.get_roles()) & {"Ariipay","System Manager"}
+    ):
+        return {"call":None}
+    flags=("chat","calling_check","call_signaling","call_browser","call_incoming","ingress","worker")
+    if not all(_enabled("merchant_whatsapp_"+key+"_enabled") for key in flags):
+        return {"call":None}
+    test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
+    phone=str(frappe.conf.get("merchant_whatsapp_phone_number_id") or "")
+    if not test or not phone:
+        return {"call":None}
+    rows=frappe.get_list("Master Data",fields=[
+        "name","cell_number","business_phone_number","business_dba",
+        "corporate_name","first_name","last_name"],limit_page_length=5000)
+    merchant=notification_target(rows,test)
+    if not merchant:
+        return {"call":None}
+    doc=frappe.get_doc("Master Data",merchant)
+    doc.check_permission("read")
+    db=_db()
+    try:
+        if opted_out(db,merchant,phone,test):
+            return {"call":None}
+        item=ringing(db,merchant,phone,test)
+        if not item:
+            return {"call":None}
+        row=next((r for r in rows if r["name"]==merchant),{})
+        customer=(row.get("business_dba") or row.get("corporate_name") or
+                  " ".join(x for x in (row.get("first_name"),row.get("last_name")) if x) or merchant)
+        return {"call":{"id":item["id"],"expires":item["expires"],
+                        "merchant":merchant,"customer_name":customer}}
     finally:
         db.close()
