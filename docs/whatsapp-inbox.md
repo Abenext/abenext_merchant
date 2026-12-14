@@ -1,0 +1,9 @@
+# Durable WhatsApp ingress
+
+The guest webhook is disabled unless the site config explicitly sets merchant_whatsapp_ingress_enabled to 1. Keep it disabled on production until isolated testing and an approved provider configuration. The endpoint is /api/method/abenext_merchant.support.webhook.receive. It handles raw signed Meta payloads, challenge verification, and durable receipt of inbound messages and statuses. It returns success only after persistence.
+
+The SQLite inbox is created in site-private storage only when enabled and a valid payload arrives. It is single-host storage, not suitable for multi-node workers without a shared transactional store. Back up and restrict access; define retention and secure deletion before processing real personal data. No Frappe schema changes are required. Do not manually expose inbox contents or credentials to client scripts.
+
+The bot planner supports menu, issue collection, and callback plans, but does not persist conversation state or create tasks. Existing production task validation only accepts email provenance; it must be reviewed and extended before WhatsApp task writes. Durable task/outbox reconciliation, per-merchant access, approved templates and customer service windows, actual provider sends, popup history, and calling remain pending. The inbox stores status events but does not update the CRM popup. No hooks or scheduler jobs are enabled. No bench migrate is needed for this release.
+
+Run unit tests before staging. Verify Frappe raw response handling, proxy request limits, provider retries, permissions and storage before enabling the endpoint.
