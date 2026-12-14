@@ -143,6 +143,6 @@ def pending():
         customer=(row.get("business_dba") or row.get("corporate_name") or
                   " ".join(x for x in (row.get("first_name"),row.get("last_name")) if x) or merchant)
         return {"call":{"id":item["id"],"expires":item["expires"],
-                        "merchant":merchant,"customer_name":customer}}
+                        "merchant":merchant,"recipient":test,"customer_name":customer}}
     finally:
         db.close()
