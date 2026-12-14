@@ -4,16 +4,16 @@
     if(window.abenextTwilioPilot)return;
     const api="abenext_merchant.support.twilio_api.";
     let root,panel,status,context,numberLabel,historyBox,body,channel,enable,callButton,answer,reject,mute,hangup,send,task;
-    let frm=null,device=null,active=null,connected=false,registered=false,busy=false,ready={},epoch=0,refreshing=false,sendBusy=false,callStart=0;
+    let frm=null,merchantName=null,device=null,active=null,connected=false,registered=false,busy=false,ready={},epoch=0,refreshing=false,sendBusy=false,callStart=0;
     let lastRequest=null;
     const phone='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 20 20 0 0 1-8.7-3.1 20 20 0 0 1-6-6A20 20 0 0 1 2 4.2 2 2 0 0 1 4 2h3a2 2 0 0 1 2 1.7l.6 3a2 2 0 0 1-.5 2.1l-1.3 1.3a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5l3 .6a2 2 0 0 1 1.8 2z"/></svg>';
     const rpc=(name,args={},type="POST")=>new Promise((resolve,rejectPromise)=>frappe.call({method:api+name,args,type,
         callback:r=>r.exc?rejectPromise(Error("Request failed")):resolve(r.message||{}),error:()=>rejectPromise(Error("Request failed"))}));
-    const current=()=>{const r=frappe.get_route();return !!(frm&&frm.doc&&!frm.is_new()&&!frm.is_dirty()&&r&&r[0]==="Form"&&r[1]==="Master Data"&&r[2]===frm.doc.name);};
+    const current=()=>{const r=frappe.get_route();return !!(frm&&frm.doc&&!frm.is_new()&&!frm.is_dirty()&&r&&r[0]==="Form"&&r[1]==="Master Data"&&r[2]===frm.doc.name&&frm.doc.name===merchantName);};
     const say=t=>status.text(__(t));
     function buttons(){
         const matched=current()&&ready.matched;
-        enable.prop("disabled",busy||!!active||!ready.voice);
+        enable.prop("disabled",busy||!!active||(!device&&!ready.voice));
         enable.text(device?__("Disable phone"):__("Enable phone"));
         callButton.prop("disabled",!matched||!ready.voice||!registered||!!active||busy);
         answer.prop("disabled",!active||connected||active.direction!=="INCOMING"||busy);
@@ -95,7 +95,7 @@
             const data=await rpc("readiness",{merchant:name||""},"GET");
             if(mark!==epoch)return;
             ready=data;buttons();
-            if(!data.authorized){historyBox.text(__("Twilio pilot not configured for this user."));return;}
+            if(!data.authorized){if(device&&!active)dispose();historyBox.text(__("Twilio pilot not configured for this user."));return;}
             if(!name||!data.matched){context.text(__("Open the registered test merchant to view history."));numberLabel.empty();historyBox.empty();send.prop("disabled",true);return;}
             context.text(name);numberLabel.text(data.number||"");
             const c=channel.val();
@@ -168,14 +168,14 @@
         send=$("<button>",{type:"button",class:"btn btn-primary btn-sm"}).text(__("Send")).prop("disabled",true).on("click",sendText).appendTo(composer);
         launch.on("click",()=>{panel.css("display","flex");refresh();});
         setInterval(()=>{
-            if(frm&&!current()){frm=null;epoch++;ready.matched=false;buttons();historyBox.empty();context.empty();numberLabel.empty();body.val("");}
+            if(frm&&!current()){frm=null;merchantName=null;epoch++;ready.matched=false;buttons();historyBox.empty();context.empty();numberLabel.empty();body.val("");}
             launch.toggle(!!frm||!!device||!!active);
             if(connected&&callStart)status.text(__("Connected")+" · "+Math.floor((Date.now()-callStart)/1000)+"s");
             if(panel.is(":visible")&&!document.hidden)refresh();
         },3000);
         window.addEventListener("pagehide",dispose);
     }
-    function mount(f){if(f.is_new())return;build();if(frm!==f){frm=f;epoch++;ready={};body.val("");historyBox.empty();buttons();}refresh();}
+    function mount(f){if(f.is_new())return;build();if(frm!==f||merchantName!==f.doc.name){frm=f;merchantName=f.doc.name;epoch++;ready={};body.val("");historyBox.empty();buttons();}refresh();}
     window.abenextTwilioPilot={mount};
     frappe.ui.form.on("Master Data",{refresh:function(f){
         if(f.is_new())return;

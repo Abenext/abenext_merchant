@@ -78,13 +78,7 @@ def voice_token():
     actor=frappe.session.user
     if not enabled("voice") or not p.configured(c,"voice") or not binding(c,actor,True):
         frappe.throw("Voice pilot is unavailable",frappe.PermissionError)
-    from twilio.jwt.access_token import AccessToken
-    from twilio.jwt.access_token.grants import VoiceGrant
-    token=AccessToken(c["account_sid"],c["api_key_sid"],c["api_key_secret"],
-                      identity=p.identity(c["account_sid"],actor),ttl=300)
-    token.add_grant(VoiceGrant(outgoing_application_sid=c["twiml_app_sid"],incoming_allow=True))
-    jwt=token.to_jwt()
-    return {"token":jwt.decode() if isinstance(jwt,bytes) else jwt}
+    return {"token":p.make_voice_token(c,actor)}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -103,11 +97,8 @@ def signed(method):
             or req.content_length is None or req.content_length>65536):
         raise ValueError("Invalid request")
     form=req.form
-    if len(form)>150 or any(len(form.getlist(k))!=1 for k in form):
-        raise ValueError("Ambiguous request")
-    from twilio.request_validator import RequestValidator
-    if not RequestValidator(c["auth_token"]).validate(p.callback(c,method),form,req.headers.get("X-Twilio-Signature","")):
-        raise ValueError("Invalid signature")
+    if not p.validate_form(c,method,form,req.headers.get("X-Twilio-Signature","")):
+        raise ValueError("Invalid signature or account")
     data=form.to_dict()
     if data.get("AccountSid")!=c["account_sid"]:
         raise ValueError("Unexpected account")
@@ -139,6 +130,8 @@ def voice(**kwargs):
     elif data.get("From")==c["test_recipient"] and data.get("To")==c["business_number"]:
         direction="Incoming"
     else:
+        return xml(p.voice_xml())
+    if not p.verified_call(c,data,direction,get_json):
         return xml(p.voice_xml())
     with p.store(private()) as db:
         if not p.claim_call(db,c,data,merchant,actor,direction):
@@ -261,3 +254,14 @@ def history(merchant,channel="whatsapp"):
         data=p.history(db,c,merchant,channel)
         data["can_send"]=channel!="voice" and p.can_send(db,c,merchant,channel) and binding(c,frappe.session.user,True)==merchant
         return data
+
+
+def reconcile():
+    """Bench-only, read-only provider recovery of terminal calls."""
+    if frappe.session.user!="Administrator":
+        raise PermissionError("Administrator required")
+    c=config()
+    if not p.configured(c,"voice"):
+        return {"configured":False}
+    with p.store(private()) as db:
+        return p.reconcile_calls(db,c,get_json)

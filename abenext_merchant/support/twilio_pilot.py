@@ -247,3 +247,64 @@ def history(db,c,merchant,channel):
         AND recipient=? ORDER BY stamp DESC LIMIT 30""",args).fetchall()
     return {"messages":[dict(zip(("direction","timestamp","body","status"),r)) for r in reversed(messages)],
             "calls":[dict(zip(("direction","timestamp","status","duration"),r)) for r in calls]}
+
+
+def verified_call(c,params,direction,fetch,now=None):
+    """Check current provider identity and age; reject replayed old requests."""
+    sid=params.get("CallSid","")
+    if not CA.fullmatch(sid):
+        return False
+    from email.utils import parsedate_to_datetime
+    now=int(time.time()) if now is None else now
+    try:
+        record=fetch(c["account_sid"]+"/Calls/"+sid,c)
+        stamp=int(parsedate_to_datetime(record["date_created"]).timestamp())
+        if (record.get("sid")!=sid or record.get("account_sid")!=c["account_sid"]
+            or record.get("status") not in {"queued","ringing","in-progress"} or not 0<=now-stamp<=120):
+            return False
+        if direction=="Incoming":
+            return record.get("from")==c["test_recipient"] and record.get("to")==c["business_number"]
+        return record.get("from")=="client:"+identity(c["account_sid"],c["test_user"])
+    except Exception:
+        return False
+
+
+def make_voice_token(c,actor):
+    from twilio.jwt.access_token import AccessToken
+    from twilio.jwt.access_token.grants import VoiceGrant
+    token=AccessToken(c["account_sid"],c["api_key_sid"],c["api_key_secret"],
+                      identity=identity(c["account_sid"],actor),ttl=300)
+    token.add_grant(VoiceGrant(outgoing_application_sid=c["twiml_app_sid"],incoming_allow=True))
+    jwt=token.to_jwt()
+    return jwt.decode() if isinstance(jwt,bytes) else jwt
+
+
+def validate_form(c,method,form,signature):
+    from twilio.request_validator import RequestValidator
+    if len(form)>150 or any(len(form.getlist(k))!=1 for k in form):
+        return False
+    return bool(form.get("AccountSid")==c["account_sid"]
+        and RequestValidator(c["auth_token"]).validate(callback(c,method),form,signature))
+
+
+def reconcile_calls(db,c,fetch,now=None):
+    """Only provider-confirmed terminal parent calls release holds; no network writes."""
+    now=int(time.time()) if now is None else now
+    rows=db.execute("""SELECT sid FROM calls WHERE scope=? AND stamp<=?
+        AND state NOT IN ('completed','busy','failed','no-answer','canceled') ORDER BY stamp LIMIT 20""",
+        (scope(c),now-360)).fetchall()
+    result={"checked":len(rows),"released":0,"held":0}
+    for (sid,) in rows:
+        try:
+            if not CA.fullmatch(sid):
+                raise ValueError("Invalid call")
+            record=fetch(c["account_sid"]+"/Calls/"+sid,c)
+            if record.get("sid")!=sid or record.get("account_sid")!=c["account_sid"]:
+                raise ValueError("Call identity mismatch")
+            if complete_call(db,c,sid,record.get("status"),None):
+                result["released"]+=1
+            else:
+                result["held"]+=1
+        except Exception:
+            result["held"]+=1
+    return result

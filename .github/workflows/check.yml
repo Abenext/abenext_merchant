@@ -13,6 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: python -m pip install 'twilio==9.14.0' 'werkzeug>=3,<4'
       - run: python -m compileall -q abenext_merchant
       - run: python -m unittest discover -s tests -v
       - uses: actions/setup-node@v4
@@ -20,3 +21,10 @@ jobs:
           node-version: '22'
       - run: node --check abenext_merchant/public/js/merchant_twilio.js
       - run: bash -n scripts/install_twilio_runtime.sh
+      - run: |
+          mkdir -p "$RUNNER_TEMP/twilio-sdk"
+          cd "$RUNNER_TEMP/twilio-sdk"
+          npm pack --ignore-scripts --registry=https://registry.npmjs.org '@twilio/voice-sdk@2.18.3'
+          tar -xOf twilio-voice-sdk-2.18.3.tgz package/dist/twilio.min.js > twilio.min.js
+          test -s twilio.min.js
+          node --check twilio.min.js

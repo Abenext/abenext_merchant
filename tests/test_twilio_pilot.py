@@ -58,3 +58,45 @@ class PilotTest(unittest.TestCase):
             self.assertFalse(p.receipt(db,C,"SM"+"2"*32,"sms","sent"))
             self.assertEqual(p.history(db,C,"M","sms")["messages"][-1]["status"],"delivered")
             self.assertEqual(p.history(db,C,"other","sms")["messages"],[])
+
+
+    def test_replay_and_reconciliation(self):
+        from email.utils import formatdate
+        sid="CA"+"1"*32
+        params={"CallSid":sid}
+        record={"sid":sid,"account_sid":C["account_sid"],"status":"ringing",
+            "date_created":formatdate(100,usegmt=True),"from":C["test_recipient"],"to":C["business_number"]}
+        def fetch(path,c):
+            self.assertEqual(path,C["account_sid"]+"/Calls/"+sid)
+            return record
+        self.assertTrue(p.verified_call(C,params,"Incoming",fetch,101))
+        self.assertFalse(p.verified_call(C,params,"Incoming",fetch,221))
+        with tempfile.TemporaryDirectory() as tmp,p.store(Path(tmp)) as db:
+            self.assertTrue(p.claim_call(db,C,params,"M",C["test_user"],"Incoming",101))
+            self.assertEqual(p.reconcile_calls(db,C,fetch,200)["checked"],0)
+            self.assertEqual(p.reconcile_calls(db,C,fetch,500)["held"],1)
+            record["status"]="completed"
+            self.assertEqual(p.reconcile_calls(db,C,fetch,500)["released"],1)
+            self.assertFalse(p.verified_call(C,params,"Incoming",fetch,101))
+
+    def test_official_sdk_token_and_signature(self):
+        try:
+            from twilio.request_validator import RequestValidator
+            from werkzeug.datastructures import MultiDict
+            import jwt
+        except ImportError:
+            self.skipTest("Twilio runtime is installed in CI and on configured benches")
+        form=MultiDict({"AccountSid":C["account_sid"],"From":C["test_recipient"],"To":C["business_number"]})
+        sig=RequestValidator(C["auth_token"]).compute_signature(p.callback(C,"voice"),form)
+        self.assertTrue(p.validate_form(C,"voice",form,sig))
+        self.assertFalse(p.validate_form(C,"message",form,sig))
+        form.add("From","+12125550125")
+        self.assertFalse(p.validate_form(C,"voice",form,sig))
+        token=p.make_voice_token(C,C["test_user"])
+        claims=jwt.decode(token,C["api_key_secret"],algorithms=["HS256"])
+        self.assertEqual(claims["iss"],C["api_key_sid"])
+        self.assertEqual(claims["sub"],C["account_sid"])
+        self.assertEqual(claims["grants"]["identity"],p.identity(C["account_sid"],C["test_user"]))
+        self.assertEqual(claims["grants"]["voice"]["outgoing"]["application_sid"],C["twiml_app_sid"])
+        self.assertTrue(claims["grants"]["voice"]["incoming"]["allow"])
+        self.assertLessEqual(claims["exp"]-claims["iat"],300)
