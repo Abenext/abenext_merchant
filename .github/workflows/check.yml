@@ -15,3 +15,7 @@ jobs:
           python-version: '3.11'
       - run: python -m compileall -q abenext_merchant
       - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check abenext_merchant/public/js/merchant_ringcentral.js

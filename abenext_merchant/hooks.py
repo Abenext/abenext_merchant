@@ -10,4 +10,5 @@ required_apps = ["erpnext"]
 fixtures = []
 
 # Desk-wide incoming WhatsApp test-call notice.
-app_include_js = ["/assets/abenext_merchant/js/merchant_incoming_call.js"]
+app_include_js = ["/assets/abenext_merchant/js/merchant_incoming_call.js",
+                  "/assets/abenext_merchant/js/merchant_ringcentral.js"]
