@@ -13,12 +13,12 @@ from .chat_api import _enabled,_context
 from .chat_store import registered_number,opted_out
 from .media_api import _credentials
 from .inbox import open_store
-from .call_signals import claim,call_id,result,view
+from .call_signals import claim,call_id,result,view,renew_lease,expired_calls
 
 
 def _test_context(merchant,recipient):
     if not all(_enabled("merchant_whatsapp_"+key+"_enabled") for key in
-               ("chat","calling_check","call_signaling","ingress")):
+               ("chat","calling_check","call_signaling","call_browser","ingress","worker")):
         frappe.throw("Test calling disabled")
     merchant,recipient,phone=_context(merchant,recipient,write=True)
     test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
@@ -67,6 +67,8 @@ def start(merchant,recipient,request_id,sdp_offer):
             if state=="uncertain":
                 provider=None
         result(db,request_id,state,provider)
+        if state=="requested":
+            renew_lease(db,request_id,frappe.session.user)
         return {"state":state,"duplicate":False}
     finally:
         db.close()
@@ -87,6 +89,12 @@ def poll(request_id):
     try:
         data=_owned(db,request_id)
         _context(data["merchant"],data["recipient"],write=True)
+        if all(_enabled("merchant_whatsapp_"+key+"_enabled") for key in
+               ("chat","calling_check","call_signaling","call_browser","ingress","worker")) and not opted_out(db,data["merchant"],data["phone_id"],data["recipient"]):
+            if data["state"] not in ("ended","rejected","uncertain","ending") and not renew_lease(db,request_id,frappe.session.user):
+                return {"state":"stop_required","sdp_answer":None}
+        else:
+            return {"state":"stop_required","sdp_answer":None}
         return {"state":data["state"],"sdp_answer":data["answer"]}
     finally:
         db.close()
@@ -119,5 +127,36 @@ def end(request_id):
             with db:
                 db.execute("UPDATE call_signals SET answer=NULL WHERE phone_id=? AND provider_id=?",(data["phone_id"],data["provider_id"]))
         return {"state":state,"manual_reconciliation_required":state!="ended"}
+    finally:
+        db.close()
+
+
+def reap_expired():
+    """Bench-only cleanup. One termination attempt for an expired known call.
+    Uncertain results are held, not repeatedly dialed or terminated.
+    """
+    if frappe.session.user!="Administrator":
+        raise PermissionError("Administrator required")
+    db=open_store(frappe.get_site_path("private"))
+    try:
+        count=0
+        for request,phone,provider in expired_calls(db):
+            if str(frappe.conf.get("merchant_whatsapp_phone_number_id"))!=phone or not call_id(provider):
+                continue
+            with db:
+                changed=db.execute("""UPDATE test_calls SET state='ending' WHERE request_id=?
+                    AND state='requested' AND EXISTS (SELECT 1 FROM test_call_leases
+                      WHERE request_id=? AND expires<=CAST(strftime('%s','now') AS INTEGER))""",
+                    (request,request)).rowcount
+            if not changed:
+                continue
+            try:
+                state,body=_request(phone,{"messaging_product":"whatsapp","call_id":provider,"action":"terminate"})
+                state="ended" if state=="accepted" and isinstance(body,dict) and body.get("success") is True else "uncertain"
+            except Exception:
+                state="uncertain"
+            result(db,request,state)
+            count+=1
+        return {"attempted":count}
     finally:
         db.close()

@@ -50,7 +50,11 @@ def get_history(merchant, recipient, limit=50):
                            window_open(db,merchant,phone_id,recipient) and not opted_out(db,merchant,phone_id,recipient),
                 "media_enabled":_enabled("merchant_whatsapp_media_enabled"),
                 "recording_enabled":_enabled("merchant_whatsapp_media_enabled") and _enabled("merchant_whatsapp_recording_enabled"),
-                "calling_check_enabled":_enabled("merchant_whatsapp_calling_check_enabled")}
+                "calling_check_enabled":_enabled("merchant_whatsapp_calling_check_enabled"),
+                "test_call_enabled":all(_enabled("merchant_whatsapp_"+k+"_enabled") for k in
+                    ("calling_check","call_signaling","call_browser","ingress","worker")) and
+                    recipient==registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient")) and
+                    not opted_out(db,merchant,phone_id,recipient)}
     finally:
         db.close()
 
