@@ -1,0 +1,34 @@
+# Consolidated Twilio pilot
+
+This release is deliberately limited to one consented test customer, uniquely matched to existing Master Data, and one enabled staff user. Existing WhatsApp/Email/Manual workflows and data are unchanged; no migration. It adds a separate persistent Twilio panel on Master Data (minimize preserves the registered phone). It implements phone register/refresh, explicit call preparation, incoming answer/reject, mute, end, call timer, signed terminal call history, SMS/WhatsApp text reception and explicit replies, durable deduplication, opt-out and 24h window for both channels, and a link to draft an existing Follow Up Task. No automatic calling, messages, recording or task save. Hold/transfer, recordings, media/voice notes, automated task lifecycle, AI and multi-agent production routing are NOT implemented. Provider acceptance, browser audio, SMS registration and WhatsApp sender approval need live verification. Unknown call/message outcomes deliberately block further pilot actions in that scope pending operator reconciliation; no retry/reset endpoint.
+
+## One deployment
+
+    cd ~/frappe-bench/apps/abenext_merchant
+    git pull --ff-only upstream main
+    bash scripts/install_twilio_runtime.sh
+    cd ~/frappe-bench
+    bench build --app abenext_merchant
+    bench --site crm.ariipay.com clear-cache
+    bench restart
+
+The installer fetches pinned official Python 9.14.0 and Voice JS 2.18.3 packages into the existing bench and a local app asset. Review dependency compatibility and network/CSP/HTTPS requirements. Never use root. No bench migrate. If dependency install fails, stop before activation.
+
+## Account and pilot settings
+
+Create/select an AriPay Twilio account, verify ownership of the acquired voice/SMS number with configure_twilio.py. Keep RingEX running until porting confirmed. Use a test number first if needed. In Console create a Standard API Key (for Voice Access Tokens), TwiML App with Voice Request URL below, and configure the phone's inbound voice URL. Enter secrets locally using configure_twilio_pilot.py after configure_twilio.py. Confirm actual consent and current unique Master Data match. First WhatsApp sender: use Twilio Self Sign-up, approved sender must match business number for this pilot. Never share credentials; private file and backups require protection. Reconfiguring base account replaces pilot fields, so re-run pilot setup. Do not enable other Meta flags.
+
+Use exact URLs, POST only, no trailing slash/query:
+- TwiML app and test phone incoming Voice URL: https://crm.ariipay.com/api/method/abenext_merchant.support.twilio_api.voice
+- Messaging inbound webhook (SMS/WhatsApp sender): https://crm.ariipay.com/api/method/abenext_merchant.support.twilio_api.message
+- Dial action and message status URL are set by application code.
+- Signature validation uses official Twilio RequestValidator and configured canonical HTTPS origin. Confirm real provider request and Frappe raw XML response before activation on a production number. No proxy host/header guessing.
+
+After validating settings and confirming a dedicated test phone (do not replace production voice routing), enable only one approved channel at a time:
+    bench --site crm.ariipay.com set-config merchant_twilio_voice_enabled 1
+    # or merchant_twilio_sms_enabled / merchant_twilio_whatsapp_enabled
+    bench --site crm.ariipay.com clear-cache
+
+Disable with corresponding flag 0. Active call/token lifetime can outlast flag changes; use End Call and Disable phone first. Confirm no Meta sender routing conflict. Messaging requires a recent inbound message and opt-in; WhatsApp templates not implemented. Delivery callbacks may arrive before outbound SID is saved; reconcile in Console. Signed call completion may be lost; the deliberate hold requires review, never edit/delete the private DB blindly. If status is uncertain, stop testing, check Console logs. Do not configure webhook on a production number until routing/fallback, CSRF/signature, timeouts and browser live tests pass. A disabled or unmatched incoming call is rejected, not silently forwarded. No number porting is performed.
+
+References: https://www.twilio.com/docs/voice/sdks/javascript ; https://www.twilio.com/docs/usage/security ; https://www.twilio.com/docs/whatsapp/api ; https://www.twilio.com/docs/voice/twiml/dial .
