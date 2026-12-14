@@ -126,8 +126,6 @@ def pending():
         return {"call":None}
     db=_db()
     try:
-        if opted_out(db,"",phone,test):
-            pass
         item=pending_call(db,phone,test)
         if not item:
             return {"call":None}
