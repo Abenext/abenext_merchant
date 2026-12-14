@@ -1,6 +1,7 @@
 """Opt-in Frappe webhook ingress; no outbound calls or task writes."""
 from .inbox import signed_events, open_store, store_events
 from .whatsapp import verify_challenge, MAX_BODY
+from .chat_store import bind_messages
 
 import frappe
 from werkzeug.wrappers import Response
@@ -29,6 +30,8 @@ def receive(**kwargs):
     except (ValueError, TypeError, AttributeError, KeyError):
         return Response("Invalid webhook", status=400, content_type="text/plain")
     # Return success only after durable commit. Failures propagate for provider retry.
+    # Bind verified inbound messages once, at reception; never reassign old history.
+    bind_messages(events, frappe.get_all("Master Data", fields=["name", "cell_number", "business_phone_number"]))
     db = open_store(frappe.get_site_path("private"))
     try:
         store_events(db, events)

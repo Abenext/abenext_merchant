@@ -52,6 +52,8 @@ def parse_webhook(raw, signature, secret, phone_number_id):
                 if key in seen:
                     continue
                 seen.add(key)
+                timestamp = str(message.get("timestamp") or "")
+                timestamp = int(timestamp) if re.fullmatch(r"[0-9]{1,12}", timestamp) else None
                 kind = message.get("type")
                 body = ""
                 selection = ""
@@ -67,5 +69,5 @@ def parse_webhook(raw, signature, secret, phone_number_id):
                 result.append({"source_id": source, "sender": sender, "kind": kind,
                                "body": body, "selection": selection, "action": action or "manual_review",
                                "reply_to": message.get("context", {}).get("id"),
-                               "idempotency_key": key})
+                               "idempotency_key": key, "timestamp": timestamp, "phone_id": str(phone_number_id)})
     return result
