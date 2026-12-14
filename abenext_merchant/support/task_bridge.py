@@ -9,6 +9,7 @@ import json
 import re
 
 from .inbox import open_store
+from .chat_store import registered_number
 from .routing import Merchant, contact_key, event_key, plan_intake
 
 TASK = "Merchant Follow Up Task"
@@ -55,7 +56,7 @@ def _matches(frappe, sender):
     for row in rows:
         for field in ("cell_number", "business_phone_number"):
             value = row.get(field)
-            if contact_key("WhatsApp", value) == sender:
+            if registered_number(value) == sender:
                 matches.append(Merchant(row["name"], row.get("mid_number"), value))
                 break
     return matches
@@ -71,7 +72,7 @@ def _assignee(frappe):
     return user
 
 
-def _prepare(frappe, key):
+def _prepare(frappe, key, request_type=None):
     phone_id = frappe.conf.get("merchant_whatsapp_phone_number_id")
     if not phone_id:
         raise ValueError("Provider phone ID not configured")
@@ -80,7 +81,16 @@ def _prepare(frappe, key):
         event = read_event(db, key, phone_id)
     finally:
         db.close()
-    plan = task_plan(event, _matches(frappe, event["sender"]), _assignee(frappe))
+    matches = _matches(frappe, event["sender"])
+    if len(matches) != 1 or event.get("merchant") != matches[0].name:
+        return event, {"action":"manual_review","reason":"merchant_binding_changed"}
+    assignee = _assignee(frappe)
+    if request_type is None:
+        plan = task_plan(event, matches, assignee)
+    else:
+        plan = plan_intake("WhatsApp",event["sender"],event["source_id"],matches,
+                           authenticated=True,enabled=True,assignee=assignee,
+                           request_type=request_type,body=event.get("body"))
     return event, plan
 
 
@@ -105,14 +115,14 @@ def _existing(frappe, issue, communication, plan):
     return names[0].name
 
 
-def create_reviewed_task(event_key_value):
+def create_reviewed_task(event_key_value, request_type=None):
     """Bench-only, explicitly reviewed staging operation. Disabled by default."""
     import frappe
     if frappe.conf.get("merchant_whatsapp_task_bridge_enabled") != 1:
         raise ValueError("Task bridge disabled")
     if frappe.session.user != "Administrator":
         raise PermissionError("Administrator required")
-    event, plan = _prepare(frappe, event_key_value)
+    event, plan = _prepare(frappe, event_key_value, request_type)
     if plan["action"] != "create_task":
         return {"created":False,"action":plan["action"],"reason":plan.get("reason")}
     issue, communication = record_names(event_key_value)
@@ -139,7 +149,7 @@ def create_reviewed_task(event_key_value):
         # the corresponding Issue/Communication identity. Never accept a client flag.
         frappe.flags.merchant_whatsapp_verified_event = {
             "issue":issue,"communication":communication,"merchant":task["master_data"],
-            "request_type":task["support_request_type"]}
+            "request_type":task["support_request_type"],"event_key":event_key_value}
         doc = frappe.get_doc(dict(task,doctype=TASK,source_issue=issue,source_communication=communication))
         doc.insert()
         if (doc.support_channel != "WhatsApp" or doc.source_issue != issue or
