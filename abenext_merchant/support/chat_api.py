@@ -45,7 +45,12 @@ def get_history(merchant, recipient, limit=50):
     merchant, recipient, phone_id = _context(merchant, recipient)
     db = open_store(frappe.get_site_path("private"))
     try:
-        return {"enabled":True,"messages":history(db,merchant,phone_id,recipient,limit),
+        from .incoming_calls import ringing
+        incoming=None
+        if all(_enabled("merchant_whatsapp_"+k+"_enabled") for k in
+                    ("calling_check","call_signaling","call_browser","call_incoming","ingress","worker")) and recipient==registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient")) and not opted_out(db,merchant,phone_id,recipient):
+            incoming=ringing(db,merchant,phone_id,recipient)
+        return {"incoming_call":incoming,"enabled":True,"messages":history(db,merchant,phone_id,recipient,limit),
                 "can_send":_enabled("merchant_whatsapp_send_enabled") and
                            window_open(db,merchant,phone_id,recipient) and not opted_out(db,merchant,phone_id,recipient),
                 "media_enabled":_enabled("merchant_whatsapp_media_enabled"),
