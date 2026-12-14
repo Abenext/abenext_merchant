@@ -121,7 +121,7 @@ def download(merchant,recipient,event_key):
 
 
 @frappe.whitelist(methods=["POST"])
-def send(merchant,recipient,request_id):
+def send(merchant,recipient,request_id,voice_note=0):
     if not all(_enabled("merchant_whatsapp_"+key+"_enabled") for key in ("chat","send","media")):
         frappe.throw("Attachment sending disabled")
     merchant,recipient,phone_id=_context(merchant,recipient,write=True)
@@ -130,6 +130,16 @@ def send(merchant,recipient,request_id):
         frappe.throw("Attachment required")
     mime=str(file.mimetype or "").split(";")[0].lower()
     data=file.stream.read(MAX_BYTES+1)
+    from .voice import normalize_recording
+    voice_note=str(voice_note)=="1"
+    if voice_note:
+        if not _enabled("merchant_whatsapp_recording_enabled"):
+            frappe.throw("Voice recording disabled")
+        try:
+            data=normalize_recording(data,mime,scan)
+            mime="audio/ogg"
+        except ValueError:
+            frappe.throw("Voice recording could not be processed securely")
     if not valid_content(data,mime):
         frappe.throw("Unsupported attachment format or size")
     scan(data)
@@ -140,7 +150,7 @@ def send(merchant,recipient,request_id):
         if opted_out(db,merchant,phone_id,recipient) or not window_open(db,merchant,phone_id,recipient,now):
             frappe.throw("WhatsApp sending is not permitted for this recipient")
         kind,ext=TYPES[mime]
-        description="["+kind+" attachment; "+hashlib.sha256(data).hexdigest()[:16]+"]"
+        description="["+("voice note" if voice_note else kind+" attachment")+"; "+hashlib.sha256(data).hexdigest()[:16]+"]"
         new,state=claim_send(db,request_id,merchant,phone_id,recipient,frappe.session.user,description,now)
         if not new:
             return {"status":state,"duplicate":True}
