@@ -24,7 +24,7 @@ def decide(event, state, now):
         return {"action":"stop","next_state":"opted_out"}
     if state.get("mode") == "opted_out":
         if lower == "start":
-            return {"action":"reply","body":MENU_TEXT,"next_state":"menu"}
+            return {"action":"reply","body":MENU_TEXT,"next_state":"menu","reopt_in":True}
         return {"action":"ignore","next_state":"opted_out"}
     mode = state.get("mode") if now-state.get("updated",0) <= TTL else None
     if lower in {"hi","hello","hey","menu","start"}:
@@ -102,7 +102,7 @@ def acknowledge(db, key, *, confirmed=False, task=None, now=None):
             raise ValueError("Existing task reference required")
         old=db.execute("SELECT state FROM support_threads WHERE thread=?",(row[0],)).fetchone()
         # Never undo a more recent opt-out with a delayed acknowledgement.
-        if not old or json.loads(old[0]).get("mode")!="opted_out":
+        if not old or json.loads(old[0]).get("mode")!="opted_out" or plan.get("reopt_in") is True:
             state={"mode":plan["next_state"]}
             if task:
                 state["task"]=task
