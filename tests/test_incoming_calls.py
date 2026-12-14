@@ -16,8 +16,8 @@ class IncomingTest(unittest.TestCase):
         self.addCleanup(self.db.close)
         self.merchants=[{"name":"M","cell_number":"+"+NUMBER}]
 
-    def push(self,event="connect",now=100,rows=None):
-        item={"id":"wacid.test","from":NUMBER,"timestamp":str(now),"direction":"USER_INITIATED",
+    def push(self,event="connect",now=100,rows=None,provider="wacid.test"):
+        item={"id":provider,"from":NUMBER,"timestamp":str(now),"direction":"USER_INITIATED",
               "event":event,"session":{"sdp_type":"offer","sdp":SDP}}
         ingest(self.db,{"entry":[{"changes":[{"field":"calls","value":{
             "metadata":{"phone_number_id":PHONE},"calls":[item]}}]}]},PHONE,NUMBER,
@@ -52,7 +52,7 @@ class IncomingTest(unittest.TestCase):
         self.push(now=100)
         self.assertIsNotNone(pending_call(self.db,PHONE,NUMBER,101))
         self.assertIsNone(pending_call(self.db,PHONE,NUMBER,126))
-        self.push(now=101)
+        self.push(now=101,provider="wacid.second")
         self.assertIsNone(pending_call(self.db,PHONE,NUMBER,102))
     def test_ambiguous_and_expired(self):
         self.push(rows=self.merchants+[{"name":"X","cell_number":"+"+NUMBER}])
