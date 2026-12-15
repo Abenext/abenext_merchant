@@ -201,3 +201,39 @@ def recording_request(c,sid,recording=None):
     except Exception:
         pass
     return "uncertain",None
+
+
+def recording_resource(db,c,merchant,actor,sid,fetch):
+    """Resolve only our consented recording for the authorized completed call."""
+    initialize(db)
+    if call_row(db,c,merchant,actor,sid) not in p.TERMINAL:
+        raise ValueError("Call is not complete")
+    row=db.execute("""SELECT recording_sid,state FROM recording_control
+        WHERE scope=? AND call_sid=? AND actor=? AND consent_at>0""",
+        (p.scope(c),sid,actor)).fetchone()
+    if not row or not RE.fullmatch(row[0] or "") or row[1] not in {"recording","stopped"}:
+        raise ValueError("Recording unavailable")
+    rsid=row[0]
+    path=c["account_sid"]+"/Recordings/"+rsid
+    result=fetch(path,c)
+    if (result.get("sid")!=rsid or result.get("account_sid")!=c["account_sid"]
+            or result.get("call_sid")!=sid or result.get("status")!="completed"):
+        raise ValueError("Recording not ready")
+    return path
+
+
+def recording_audio(c,path):
+    # Keep recordings private. Do not follow CDN redirects or expose credentials.
+    if not re.fullmatch(re.escape(c["account_sid"])+r"/Recordings/RE[0-9a-fA-F]{32}",path):
+        raise ValueError("Invalid recording resource")
+    from .media_api import scan
+    req=Request("https://api.twilio.com/2010-04-01/Accounts/"+path+".mp3",
+        headers={"Authorization":auth(c),"Accept":"audio/mpeg"})
+    with build_opener(NoRedirect()).open(req,timeout=25) as response:
+        mime=response.headers.get("Content-Type","").lower().split(";")[0].strip()
+        data=response.read(MAX_BYTES+1)
+    if mime not in {"audio/mpeg","audio/mp3"} or len(data)>MAX_BYTES or not (
+        data.startswith(b"ID3") or (len(data)>2 and data[0]==255 and data[1]&224==224)):
+        raise ValueError("Invalid recording audio")
+    scan(data)
+    return data

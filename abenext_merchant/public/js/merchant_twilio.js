@@ -149,6 +149,29 @@
                         .text(__("Download attachment")+" · "+row.mime).appendTo(historyBox);
                 }
             }
+            const suggestion=r.support_suggestion||{};
+            if(suggestion.reply||suggestion.task_subject){
+                const card=$("<div>").css({padding:"10px",margin:"8px 0",border:"1px solid var(--border-color)",borderRadius:"8px"}).appendTo(historyBox);
+                $("<strong>").text(__("Support suggestion · review first")).appendTo(card);
+                if(suggestion.reply){
+                    $("<div>").css({whiteSpace:"pre-wrap",margin:"6px 0"}).text(suggestion.reply).appendTo(card);
+                    $("<button>",{type:"button",class:"btn btn-default btn-xs"}).text(__("Use reply")).on("click",()=>{
+                        if(current()&&frm.doc.name===name&&channel.val()===c&&r.can_send&&!sendBusy)body.val(suggestion.reply).focus();
+                    }).appendTo(card);
+                }
+                if(suggestion.task_subject){
+                    $("<button>",{type:"button",class:"btn btn-default btn-xs"}).text(__("Draft support task")).on("click",async function(){
+                        if(!current()||frm.doc.name!==name||channel.val()!==c)return;
+                        const button=$(this).prop("disabled",true);
+                        try{
+                            const values=await rpc("support_task_draft",{merchant:name,message_id:suggestion.message_id});
+                            if(current()&&frm.doc.name===name&&channel.val()===c)
+                                frappe.new_doc("Merchant Follow Up Task",values);
+                        }catch(e){frappe.msgprint(__("Support task draft unavailable."));}
+                        finally{button.prop("disabled",false);}
+                    }).appendTo(card);
+                }
+            }
             $("<strong>").text(__("Call History")).appendTo(historyBox);
             for(const row of r.calls||[]){
                 const item=$("<div>").addClass("small").css({padding:"7px 0",borderBottom:"1px solid var(--border-color)"}).appendTo(historyBox);
@@ -156,6 +179,10 @@
                 if(row.note)$("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(row.note).appendTo(item);
                 if(row.recording&&row.recording!=="not_started")$("<div>").addClass("text-muted").text("Recording: "+row.recording).appendTo(item);
                 if(row.id&&ready.voice)$("<button>",{type:"button",class:"btn btn-default btn-xs"}).text(__("Notes")).on("click",()=>noteDialog(row,name)).appendTo(item);
+                if(row.id&&["recording","stopped"].includes(row.recording)&&["completed","busy","failed","no-answer","canceled"].includes(row.status)&&ready.recording_playback){
+                    const link="/api/method/"+api+"recording_download?"+new URLSearchParams({merchant:name,call_sid:row.id}).toString();
+                    $("<a>",{href:link,download:"call-recording.mp3",rel:"noopener"}).addClass("btn btn-default btn-xs").text(__("Download recording")).appendTo(item);
+                }
             }
             send.prop("disabled",sendBusy||!r.can_send||c==="voice");
         }catch(e){if(mark===epoch){historyBox.text(__("Communication data unavailable."));send.prop("disabled",true);}}

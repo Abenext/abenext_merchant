@@ -13,6 +13,7 @@ from werkzeug.wrappers import Response
 from .twilio_provider import load_config,get_json,NoRedirect
 from . import twilio_pilot as p
 from . import twilio_extras as x
+from . import twilio_support as support
 
 
 def private():
@@ -72,6 +73,7 @@ def readiness(merchant=None):
             "whatsapp":bool(allowed and enabled("whatsapp") and p.configured(c,"whatsapp")),
             "recording":bool(allowed and enabled("voice") and enabled("recording") and p.configured(c,"voice")),
             "media":bool(allowed and enabled("media")),
+            "recording_playback":bool(allowed and enabled("voice") and enabled("recording_playback")),
             "number":c.get("test_recipient") if bound and merchant==bound else None}
 
 
@@ -260,6 +262,7 @@ def history(merchant,channel="whatsapp"):
         data["can_send"]=channel!="voice" and p.can_send(db,c,merchant,channel) and binding(c,frappe.session.user,True)==merchant
         x.augment_history(db,c,merchant,frappe.session.user,data)
         data["attachments"]=x.attachments(db,c,merchant,channel) if enabled("media") and channel in {"sms","whatsapp"} else []
+        data["support_suggestion"]=support.suggestion(db,c,merchant) if channel=="whatsapp" and enabled("support_menu") else {}
         return data
 
 
@@ -352,3 +355,32 @@ def stop_recording(merchant,call_sid):
             state="uncertain"
         x.set_recording(db,c,call_sid,"stopping",state,rsid)
         return {"status":state}
+
+
+@frappe.whitelist(methods=["GET"])
+def recording_download(merchant,call_sid):
+    if not enabled("recording_playback"):
+        frappe.throw("Recording download disabled")
+    c=context(merchant,"voice")
+    try:
+        with p.store(private()) as db:
+            path=x.recording_resource(db,c,merchant,frappe.session.user,call_sid,get_json)
+        data=x.recording_audio(c,path)
+    except Exception:
+        frappe.throw("Recording not ready or failed security checks")
+    return Response(data,content_type="application/octet-stream",headers={
+        "Content-Disposition":"attachment; filename=call-recording.mp3",
+        "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
+
+
+@frappe.whitelist(methods=["POST"])
+def support_task_draft(merchant,message_id):
+    if not enabled("support_menu"):
+        frappe.throw("Support menu disabled")
+    c=context(merchant,"whatsapp",True)
+    if not frappe.has_permission("Merchant Follow Up Task",ptype="create"):
+        frappe.throw("Task creation not permitted",frappe.PermissionError)
+    with p.store(private()) as db:
+        info=support.draft(db,c,merchant,message_id)
+    doc=frappe.get_doc("Master Data",merchant)
+    return {"master_data":doc.name,"mid_number":doc.mid_number,"task_name":info["subject"]}
