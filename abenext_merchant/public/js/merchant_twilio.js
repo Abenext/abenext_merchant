@@ -3,9 +3,9 @@
     "use strict";
     if(window.abenextTwilioPilot)return;
     const api="abenext_merchant.support.twilio_api.";
-    let root,panel,status,context,numberLabel,historyBox,body,channel,enable,callButton,answer,reject,mute,hangup,send,task;
+    let root,panel,status,context,numberLabel,historyBox,body,channel,enable,callButton,answer,reject,mute,hangup,send,task,record;
     let frm=null,merchantName=null,device=null,active=null,connected=false,registered=false,busy=false,ready={},epoch=0,refreshing=false,sendBusy=false,callStart=0;
-    let lastRequest=null;
+    let lastRequest=null, recording=null,recordBusy=false;
     const phone='<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 20 20 0 0 1-8.7-3.1 20 20 0 0 1-6-6A20 20 0 0 1 2 4.2 2 2 0 0 1 4 2h3a2 2 0 0 1 2 1.7l.6 3a2 2 0 0 1-.5 2.1l-1.3 1.3a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5l3 .6a2 2 0 0 1 1.8 2z"/></svg>';
     const rpc=(name,args={},type="POST")=>new Promise((resolve,rejectPromise)=>frappe.call({method:api+name,args,type,
         callback:r=>r.exc?rejectPromise(Error("Request failed")):resolve(r.message||{}),error:()=>rejectPromise(Error("Request failed"))}));
@@ -20,13 +20,15 @@
         reject.prop("disabled",!active||connected||active.direction!=="INCOMING"||busy);
         mute.prop("disabled",!active||!connected);
         hangup.prop("disabled",!active);
+        record.prop("disabled",recordBusy||!current()||!ready.matched||!connected||(!recording&&!ready.recording)||!!(recording&&recording.status!=="recording"));
+        record.text(recording?__("Stop recording"):__("Start recording"));
         task.prop("disabled",!matched||!!active||busy);
         if(!matched)send.prop("disabled",true);
     }
     function bindCall(call){
-        active=call;connected=false;callStart=0;
+        active=call;connected=false;callStart=0;recording=null;
         mute.text(__("Mute"));buttons();
-        const finished=()=>{if(active!==call)return;active=null;connected=false;busy=false;callStart=0;say("Call ended");buttons();refresh();};
+        const finished=()=>{if(active!==call)return;active=null;connected=false;busy=false;callStart=0;recording=null;say("Call ended");buttons();refresh();};
         call.on("accept",()=>{if(active!==call)return;connected=true;busy=false;callStart=Date.now();say("Connected");buttons();});
         ["disconnect","cancel","reject"].forEach(e=>call.on(e,finished));
         call.on("error",()=>{if(active!==call)return;say("Call error — use End Call if still connected");buttons();});
@@ -87,6 +89,36 @@
         }catch(e){say("Call not confirmed — check provider call log before retrying.");}
         finally{busy=false;buttons();}
     }
+    async function recordingAction(){
+        if(recordBusy||!current()||!ready.matched||!active||!connected)return;
+        const name=frm.doc.name,call=active;
+        if(!recording&&!window.confirm(__("Have all participants explicitly consented to recording this call? Recording may incur charges.")))return;
+        recordBusy=true;buttons();
+        try{
+            if(recording){
+                const r=await rpc("stop_recording",{merchant:name,call_sid:recording.call_sid});
+                if(active===call){recording=null;say("Recording stop: "+String(r.status));if(r.status!=="stopped")recording={status:"uncertain"};}
+            }else{
+                const sid=String(call.parameters.CallSid||"");
+                if(!/^CA[0-9a-f]{32}$/i.test(sid))throw Error("Call SID unavailable");
+                const r=await rpc("start_recording",{merchant:name,call_sid:sid,consent:1});
+                if(active===call){recording=r;say("Recording: "+String(r.status));}
+            }
+        }catch(e){if(active===call){recording={status:"uncertain"};say("Recording outcome not confirmed — review Twilio Console.");}}
+        finally{recordBusy=false;buttons();refresh();}
+    }
+    async function noteDialog(row,name){
+        if(!current()||frm.doc.name!==name)return;
+        const d=new frappe.ui.Dialog({title:__("Call Notes"),
+            fields:[{fieldname:"note",fieldtype:"Small Text",label:__("Notes"),default:row.note||""}],
+            primary_action_label:__("Save"),primary_action:async values=>{
+                if(!current()||frm.doc.name!==name){d.hide();return;}
+                d.get_primary_btn().prop("disabled",true);
+                try{await rpc("save_call_note",{merchant:name,call_sid:row.id,note:values.note||""});d.hide();refresh();}
+                catch(e){frappe.msgprint(__("Could not save call notes."));d.get_primary_btn().prop("disabled",false);}
+            }});
+        d.show();
+    }
     async function refresh(){
         if(!root||refreshing)return;
         refreshing=true;
@@ -108,10 +140,22 @@
                 $("<div>").addClass("small text-muted").text(row.direction+" · "+new Date(row.timestamp*1000).toLocaleString()+" · "+row.status).appendTo(item);
                 $("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(row.body).appendTo(item);
             }
+            if((r.attachments||[]).length){
+                $("<strong>").text(__("Received Attachments")).appendTo(historyBox);
+                for(const row of r.attachments){
+                    const link="/api/method/"+api+"download_media?"+new URLSearchParams({
+                        merchant:name,channel:c,message_id:row.message_id,media_id:row.media_id}).toString();
+                    $("<a>",{href:link,download:"attachment",rel:"noopener"}).addClass("d-block small")
+                        .text(__("Download attachment")+" · "+row.mime).appendTo(historyBox);
+                }
+            }
             $("<strong>").text(__("Call History")).appendTo(historyBox);
             for(const row of r.calls||[]){
-                $("<div>").addClass("small").css({padding:"7px 0",borderBottom:"1px solid var(--border-color)"}).text(
-                    row.direction+" · "+row.status+" · "+(row.duration==null?"—":row.duration+"s")+" · "+new Date(row.timestamp*1000).toLocaleString()).appendTo(historyBox);
+                const item=$("<div>").addClass("small").css({padding:"7px 0",borderBottom:"1px solid var(--border-color)"}).appendTo(historyBox);
+                $("<div>").text(row.direction+" · "+row.status+" · "+(row.duration==null?"—":row.duration+"s")+" · "+new Date(row.timestamp*1000).toLocaleString()).appendTo(item);
+                if(row.note)$("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(row.note).appendTo(item);
+                if(row.recording&&row.recording!=="not_started")$("<div>").addClass("text-muted").text("Recording: "+row.recording).appendTo(item);
+                if(row.id&&ready.voice)$("<button>",{type:"button",class:"btn btn-default btn-xs"}).text(__("Notes")).on("click",()=>noteDialog(row,name)).appendTo(item);
             }
             send.prop("disabled",sendBusy||!r.can_send||c==="voice");
         }catch(e){if(mark===epoch){historyBox.text(__("Communication data unavailable."));send.prop("disabled",true);}}
@@ -158,6 +202,7 @@
         reject=btn("Reject",()=>{if(active&&!connected){try{active.reject();}catch(e){say("Reject not confirmed");}}});
         mute=btn("Mute",()=>{if(active&&connected){const value=!active.isMuted();active.mute(value);mute.text(value?__("Unmute"):__("Mute"));}});
         hangup=btn("End Call",()=>{if(active){try{active.disconnect();}catch(e){say("Disconnect not confirmed");}}},"btn-danger");
+        record=btn("Start recording",recordingAction);
         task=btn("Follow Up Task",()=>{if(current()&&ready.matched&&!active){frappe.new_doc("Merchant Follow Up Task",{master_data:frm.doc.name,mid_number:frm.doc.mid_number});}});
         channel=$("<select>",{class:"form-control input-sm","aria-label":"Channel"}).css({marginTop:"10px"}).appendTo(section);
         [["voice","Calls"],["whatsapp","WhatsApp"],["sms","SMS"]].forEach(([v,t])=>$("<option>").val(v).text(t).appendTo(channel));

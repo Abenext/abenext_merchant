@@ -12,6 +12,7 @@ import frappe
 from werkzeug.wrappers import Response
 from .twilio_provider import load_config,get_json,NoRedirect
 from . import twilio_pilot as p
+from . import twilio_extras as x
 
 
 def private():
@@ -69,6 +70,8 @@ def readiness(merchant=None):
             "voice":bool(allowed and enabled("voice") and p.configured(c,"voice")),
             "sms":bool(allowed and enabled("sms") and p.configured(c,"sms")),
             "whatsapp":bool(allowed and enabled("whatsapp") and p.configured(c,"whatsapp")),
+            "recording":bool(allowed and enabled("voice") and enabled("recording") and p.configured(c,"voice")),
+            "media":bool(allowed and enabled("media")),
             "number":c.get("test_recipient") if bound and merchant==bound else None}
 
 
@@ -185,7 +188,9 @@ def message(**kwargs):
     except Exception:
         return Response("Retry later",status=503,content_type="text/plain")
     with p.store(private()) as db:
-        p.inbound(db,c,merchant,channel,sid,body,stamp)
+        inserted=p.inbound(db,c,merchant,channel,sid,body,stamp)
+        if enabled("media") and inserted:
+            x.bind_media(db,c,sid,x.media_from_form(c,data))
     return xml()
 
 
@@ -253,6 +258,8 @@ def history(merchant,channel="whatsapp"):
     with p.store(private()) as db:
         data=p.history(db,c,merchant,channel)
         data["can_send"]=channel!="voice" and p.can_send(db,c,merchant,channel) and binding(c,frappe.session.user,True)==merchant
+        x.augment_history(db,c,merchant,frappe.session.user,data)
+        data["attachments"]=x.attachments(db,c,merchant,channel) if enabled("media") and channel in {"sms","whatsapp"} else []
         return data
 
 
@@ -265,3 +272,83 @@ def reconcile():
         return {"configured":False}
     with p.store(private()) as db:
         return p.reconcile_calls(db,c,get_json)
+
+
+@frappe.whitelist(methods=["POST"])
+def save_call_note(merchant,call_sid,note):
+    c=context(merchant,"voice",True)
+    with p.store(private()) as db:
+        x.save_note(db,c,merchant,frappe.session.user,call_sid,note)
+    return {"saved":True}
+
+
+@frappe.whitelist(methods=["GET"])
+def download_media(merchant,channel,message_id,media_id):
+    if not enabled("media") or channel not in {"sms","whatsapp"}:
+        frappe.throw("Attachments disabled")
+    c=context(merchant,channel)
+    try:
+        with p.store(private()) as db:
+            path,mime=x.media_path(db,c,merchant,channel,message_id,media_id)
+        data=x.download(c,path,mime)
+    except Exception:
+        frappe.throw("Attachment unavailable or failed security checks")
+    return Response(data,content_type="application/octet-stream",headers={
+        "Content-Disposition":"attachment; filename=attachment"+x.MIME[mime],
+        "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
+
+
+@frappe.whitelist(methods=["POST"])
+def start_recording(merchant,call_sid,consent=0):
+    if not enabled("recording") or str(consent)!="1":
+        frappe.throw("Recording is disabled or consent has not been confirmed")
+    c=context(merchant,"voice",True)
+    actor=frappe.session.user
+    # The CRM uses the server-bound parent call, not a browser-supplied arbitrary
+    # account call. The SDK may expose a child SID, so resolve the unique active
+    # local row and verify its live provider state.
+    with p.store(private()) as db:
+        row=db.execute("""SELECT sid FROM calls WHERE scope=? AND merchant=? AND recipient=? AND actor=?
+            AND state NOT IN ('completed','busy','failed','no-answer','canceled')""",
+            (p.scope(c),merchant,c["test_recipient"],actor)).fetchall()
+        if len(row)!=1:
+            frappe.throw("No uniquely active pilot call")
+        sid=row[0][0]
+        if not p.CA.fullmatch(call_sid or ""):
+            frappe.throw("Invalid browser call SID")
+        # Verify a child belongs to this parent and is connected.
+        if call_sid!=sid:
+            child=get_json(c["account_sid"]+"/Calls/"+call_sid,c)
+            if (child.get("sid")!=call_sid or child.get("account_sid")!=c["account_sid"]
+                    or child.get("parent_call_sid")!=sid or child.get("status")!="in-progress"):
+                frappe.throw("Browser call does not match the active pilot call")
+        if not x.verified_recording_call(c,sid,get_json):
+            frappe.throw("Provider has not confirmed an active call")
+        if not x.claim_recording(db,c,merchant,actor,sid,True):
+            frappe.throw("Recording already requested; reconcile before retrying")
+        state,rsid=x.recording_request(c,sid)
+        x.set_recording(db,c,sid,"starting",state,rsid)
+        return {"status":state,"call_sid":sid}
+
+
+@frappe.whitelist(methods=["POST"])
+def stop_recording(merchant,call_sid):
+    # Permit explicit stop after the feature flag is switched off.
+    c=config()
+    actor=frappe.session.user
+    if binding(c,actor,True)!=merchant or not merchant:
+        frappe.throw("Not permitted",frappe.PermissionError)
+    with p.store(private()) as db:
+        x.initialize(db)
+        x.call_row(db,c,merchant,actor,call_sid)
+        row=db.execute("SELECT recording_sid,state FROM recording_control WHERE scope=? AND call_sid=? AND actor=?",
+                       (p.scope(c),call_sid,actor)).fetchone()
+        if not row or row[1]!="recording" or not x.RE.fullmatch(row[0] or ""):
+            frappe.throw("Recording state requires review in Twilio Console")
+        if not x.set_recording(db,c,call_sid,"recording","stopping"):
+            frappe.throw("Recording stop already requested")
+        state,rsid=x.recording_request(c,call_sid,row[0])
+        if state!="stopped":
+            state="uncertain"
+        x.set_recording(db,c,call_sid,"stopping",state,rsid)
+        return {"status":state}
