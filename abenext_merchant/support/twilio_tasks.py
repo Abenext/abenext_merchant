@@ -242,3 +242,11 @@ def tick():
                 return None
             return row.get("status")
         return {"status":notices(db,c,merchant,actor,lookup,api.transport,allowed_now)}
+
+
+def task_links(db,c,merchant):
+    initialize(db)
+    rows=db.execute("""SELECT subject,state,task FROM twilio_task_link WHERE scope=? AND merchant=?
+        AND recipient=? ORDER BY rowid DESC LIMIT 20""",(p.scope(c),merchant,c["test_recipient"])).fetchall()
+    # Expose status only; the task ID is not needed for the automatic mode.
+    return [{"subject":row[0],"state":row[1]} for row in rows]

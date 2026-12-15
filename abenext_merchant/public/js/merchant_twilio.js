@@ -172,6 +172,12 @@
                     }).appendTo(card);
                 }
             }
+            if((r.support_tasks||[]).length){
+                $("<strong>").text(__("Automatic Support Tasks")).appendTo(historyBox);
+                for(const item of r.support_tasks){
+                    $("<div>").addClass("small").css({padding:"6px 0"}).text(item.subject+" · "+item.state).appendTo(historyBox);
+                }
+            }
             $("<strong>").text(__("Call History")).appendTo(historyBox);
             for(const row of r.calls||[]){
                 const item=$("<div>").addClass("small").css({padding:"7px 0",borderBottom:"1px solid var(--border-color)"}).appendTo(historyBox);

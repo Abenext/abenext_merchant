@@ -58,3 +58,36 @@ class TaskTest(unittest.TestCase):
             with db:
                 s.queue_review(db,C,M,{"message_id":SID,"task_subject":"Customer reported an issue"},101)
             self.assertIsNone(t.claim(db,C,M,SID,102))
+
+
+    def test_guard_requires_server_context_and_verified_evidence(self):
+        import sys
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp,p.store(Path(tmp)) as db:
+            self.prepare(db)
+            info=t.claim(db,C,M,SID,103)
+            issue,comm=t.names(C,SID)
+            self.assertEqual(t.task_links(db,C,M),[{"subject":info["subject"],"state":"creating"}])
+            self.assertEqual(t.task_links(db,C,"other"),[])
+            incoming={"communication_medium":"Chat","sent_or_received":"Received","reference_doctype":"Issue",
+                "reference_name":issue,"phone_no":C["test_recipient"],"message_id":SID}
+            f=SimpleNamespace(session=SimpleNamespace(user="Administrator"),
+                flags={"in_safe_exec":1,"merchant_twilio_verified_event":{"issue":issue,"communication":comm,
+                       "merchant":M,"request_type":"Issue","message_id":SID}},
+                conf={"merchant_twilio_"+k+"_enabled":1 for k in ("whatsapp","support_menu","bot","tasks")},
+                db=SimpleNamespace(exists=lambda dt,*a:dt=="Issue",get_value=lambda *a,**k:incoming))
+            api=SimpleNamespace(config=lambda:C,binding=lambda *a:M,private=lambda:tmp)
+            import abenext_merchant.support as package
+            with patch.object(package,"twilio_api",api,create=True), \
+                    patch.dict(sys.modules,{"abenext_merchant.support.twilio_api":api}), \
+                    patch.object(t,"_assignee",return_value=A),patch.object(t.time,"time",return_value=103):
+                self.assertTrue(t.allowed(f,issue,comm,M,"Issue",A))
+                f.flags["in_safe_exec"]=0
+                self.assertFalse(t.allowed(f,issue,comm,M,"Issue",A))
+                f.flags["in_safe_exec"]=1
+                incoming["message_id"]="wrong"
+                self.assertFalse(t.allowed(f,issue,comm,M,"Issue",A))
+                incoming["message_id"]=SID
+                f.conf["merchant_twilio_tasks_enabled"]=0
+                self.assertFalse(t.allowed(f,issue,comm,M,"Issue",A))

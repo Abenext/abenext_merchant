@@ -265,6 +265,10 @@ def history(merchant,channel="whatsapp"):
         data["support_suggestion"]={}
         if channel=="whatsapp" and enabled("support_menu"):
             data["support_suggestion"]=support.suggestion(db,c,merchant) or support.queued_review(db,c,merchant)
+            if enabled("tasks"):
+                data["support_suggestion"].pop("task_subject",None)
+                from . import twilio_tasks
+                data["support_tasks"]=twilio_tasks.task_links(db,c,merchant)
         return data
 
 
@@ -377,6 +381,8 @@ def recording_download(merchant,call_sid):
 
 @frappe.whitelist(methods=["POST"])
 def support_task_draft(merchant,message_id):
+    if enabled("tasks"):
+        frappe.throw("Automatic task mode is enabled; review its task history instead")
     if not enabled("support_menu"):
         frappe.throw("Support menu disabled")
     c=context(merchant,"whatsapp",True)
