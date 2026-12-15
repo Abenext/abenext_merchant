@@ -262,7 +262,9 @@ def history(merchant,channel="whatsapp"):
         data["can_send"]=channel!="voice" and p.can_send(db,c,merchant,channel) and binding(c,frappe.session.user,True)==merchant
         x.augment_history(db,c,merchant,frappe.session.user,data)
         data["attachments"]=x.attachments(db,c,merchant,channel) if enabled("media") and channel in {"sms","whatsapp"} else []
-        data["support_suggestion"]=support.suggestion(db,c,merchant) if channel=="whatsapp" and enabled("support_menu") else {}
+        data["support_suggestion"]={}
+        if channel=="whatsapp" and enabled("support_menu"):
+            data["support_suggestion"]=support.suggestion(db,c,merchant) or support.queued_review(db,c,merchant)
         return data
 
 
