@@ -35,7 +35,7 @@ def claim(db,c,merchant,actor,now=None):
                       (p.scope(c),request)).fetchone():
             return {"status":"duplicate"}
         db.execute("""INSERT INTO messages VALUES(?,?,?,?,?,'Sent',?,?,?,'sending',NULL)""",
-            (p.scope(c),request,merchant,c["test_recipient"],actor,now,reply))
+            (p.scope(c),request,merchant,c["test_recipient"],"whatsapp",actor,now,reply))
         return {"status":"claimed","request":request,"reply":reply,"source":sid}
 
 
