@@ -24,6 +24,12 @@ Use exact URLs, POST only, no trailing slash/query:
 - Dial action and message status URL are set by application code.
 - Signature validation uses official Twilio RequestValidator and configured canonical HTTPS origin. Confirm real provider request and Frappe raw XML response before activation on a production number. No proxy host/header guessing.
 
+Before activating any channel, run the Administrator-only read-only preflight:
+
+    bench --site crm.ariipay.com execute abenext_merchant.support.twilio_preflight.status
+
+It verifies the configured account and number, current test operator/merchant binding and exact POST routing for the TwiML App and incoming phone Voice/SMS URLs. A different application or trunk can override a phone's direct URL; do not activate if the relevant route check is false. Check the test number and fallback routing in Console manually. The output contains no credentials, phone numbers or customer identities. WhatsApp sender approval, Messaging Service routing, API key secret validity, billing/registration, actual provider signatures reaching the site, browser audio and live delivery still require separate checks. No provider writes, porting, automatic calls or messages are performed by preflight.
+
 After validating settings and confirming a dedicated test phone (do not replace production voice routing), enable only one approved channel at a time:
     bench --site crm.ariipay.com set-config merchant_twilio_voice_enabled 1
     # or merchant_twilio_sms_enabled / merchant_twilio_whatsapp_enabled
