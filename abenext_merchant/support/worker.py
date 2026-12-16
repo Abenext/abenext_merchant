@@ -14,6 +14,14 @@ def tick():
         from .call_runtime_api import reap_expired
         reap_expired()
     if not enabled(frappe.conf,"worker"):
+        if frappe.conf.get("merchant_twilio_bot_enabled") in (1,"1",True):
+            from .twilio_bot import tick as twilio_tick
+            result=twilio_tick()
+            output={"enabled":False,"twilio":result}
+            if result.get("enabled") and result.get("status") not in {"held","uncertain","blocked"} and frappe.conf.get("merchant_twilio_tasks_enabled") in (1,"1",True):
+                from .twilio_tasks import tick as task_tick
+                output["twilio_tasks"]=task_tick()
+            return output
         return {"enabled":False}
     # Separate explicit gates ensure installing the worker cannot activate it.
     result=run_once(limit=10)

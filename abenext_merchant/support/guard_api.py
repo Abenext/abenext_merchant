@@ -5,6 +5,9 @@ from .task_guard import allowed
 
 @frappe.whitelist(methods=["GET","POST"])
 def whatsapp_intake_allowed(issue, communication, merchant, request_type, assigned_to):
+    if isinstance(issue,str) and issue.startswith("TW-I-"):
+        from .twilio_tasks import allowed as twilio_allowed
+        return twilio_allowed(frappe,issue,communication,merchant,request_type,assigned_to)
     return allowed(frappe,issue,communication,merchant,request_type,assigned_to)
 
 
