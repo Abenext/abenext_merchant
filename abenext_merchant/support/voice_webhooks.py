@@ -55,15 +55,19 @@ def incoming():
     if not number or number not in verified_numbers(provider, cfg) or (cfg.get("live_calls") is not True and normalize_number(form.get("From")) not in cfg.get("test_destinations", [])):
         response.reject()
         return xml_response(response)
-    agents = [identity(user) for user, agent in cfg.get("agents", {}).items()
-        if agent.get("enabled") is True and agent.get("incoming") is True
-        and number in agent.get("numbers", [])
-        and frappe.db.get_value("User", user, "enabled")]
-    if agents:
-        dial = response.dial(timeout=operational_settings()["ring_timeout_seconds"])
-        for agent in agents[:10]:
-            dial.client(agent)
+    from abenext_merchant.support.voice_queue import incoming_policy
+    decision = incoming_policy(provider,cfg,number)
+    if decision["action"] == "Ring":
+        dial = response.dial(timeout=operational_settings()["ring_timeout_seconds"],
+                             time_limit=operational_settings()["max_call_seconds"])
+        for user in decision["agents"][:10]:
+            dial.client(identity(user))
+    elif decision["action"] == "Busy Tone":
+        response.reject(reason="busy")
+    elif decision["action"] == "Disconnect":
+        response.hangup()
     else:
-        response.say("No agent is available.")
+        # Fail closed until the durable queue dispatcher is installed and tested.
+        response.say(operational_settings()["queue_timeout_announcement"])
         response.hangup()
     return xml_response(response)
