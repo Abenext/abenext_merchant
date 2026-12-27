@@ -1,7 +1,7 @@
 {
   "id": "/app?aripay_voice=1",
-  "name": "AriPay Smart Connect",
-  "short_name": "AriPay Calling",
+  "name": "Abipay Dialer",
+  "short_name": "Abipay Dialer",
   "start_url": "/app?aripay_voice=1",
   "scope": "/app",
   "display": "standalone",
