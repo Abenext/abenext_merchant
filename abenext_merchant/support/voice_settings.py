@@ -21,6 +21,7 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abipay Dialer","reqd":1},
         {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
         {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
         {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
@@ -43,7 +44,7 @@ def install_schema():
 
 def operational_settings():
     doc = frappe.get_single(DOCTYPE) if frappe.db.exists("DocType",DOCTYPE) else None
-    result = {}
+    result = {"dialer_name":str((doc.get("dialer_name") if doc else None) or "Abipay Dialer").strip()[:80] or "Abipay Dialer"}
     for key,(default,low,high) in LIMITS.items():
         value = doc.get(key) if doc else None
         result[key] = default if value is None else max(low,min(int(value),high))
@@ -79,3 +80,9 @@ def operational_settings():
     result["follow_up_reminders_enabled"] = bool(doc.get("follow_up_reminders_enabled")) if doc else False
     result["auto_unreviewed_task"] = bool(doc.get("auto_unreviewed_task")) if doc else False
     return result
+
+@frappe.whitelist()
+def branding():
+    from abenext_merchant.support.voice_access import agent_access
+    agent_access()
+    return {"dialer_name":operational_settings()["dialer_name"]}
