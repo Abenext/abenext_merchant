@@ -2,12 +2,42 @@
 (() => {
   "use strict";
   let device, call, dialog, presenceTimer, presenceGeneration = 0, dialing = false, registered = false;
+  // Unique per SDK instance/page, not shared by tabs or devices.
+  let deviceId, reservation, busyElsewhere = false, dismissIncoming;
+  let presenceChain = Promise.resolve();
+  function presenceRPC(method, args) {
+    const request = presenceChain.then(() => rpc("voice_presence."+method, {device_id:deviceId,...args}));
+    presenceChain = request.catch(() => {});
+    return request;
+  }
+  async function heartbeat(available) {
+    const data = await presenceRPC("heartbeat", {available:available?"true":"false",reservation:reservation||""});
+    busyElsewhere = data.busy_elsewhere;
+    if (registered && !dialing && busyElsewhere && dismissIncoming && !reservation) dismissIncoming();
+    if (registered && !call && !dialing && ["Ready","Idle","Busy on another device"].includes(currentStatus)) {
+      status(busyElsewhere?"Busy on another device":"Ready");
+    }
+    return data;
+  }
+  async function claimCall(direction) {
+    const token = crypto.randomUUID();
+    await heartbeat(true);
+    const result = await presenceRPC("claim",{reservation:token,direction});
+    if (!result.granted) return false;
+    reservation = token;
+    return true;
+  }
+  function releaseCall() {
+    const token = reservation;
+    reservation = null;
+    if (token) presenceRPC("release",{reservation:token}).catch(() => {});
+  }
   function refreshPresence() { if (registered) startPresence(); }
   function stopPresence() {
     clearTimeout(presenceTimer);
     presenceGeneration++;
     presenceTimer = null;
-    rpc('voice_presence.heartbeat', {available:'false'}).catch(() => {});
+    if (deviceId) heartbeat(false).catch(() => {});
   }
   function startPresence() {
     clearTimeout(presenceTimer);
@@ -15,7 +45,7 @@
     const beat = async () => {
       let seconds = 15;
       try {
-        const data = await rpc('voice_presence.heartbeat', {available:call || dialing ? 'false' : 'true'});
+        const data = await heartbeat(true);
         seconds = Math.max(5, Math.min(60, Number(data.heartbeat_seconds) || 15));
       } catch (_) {}
       if (generation === presenceGeneration) presenceTimer = setTimeout(beat, seconds * 1000);
@@ -98,17 +128,28 @@
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
   }
+  function finishCall(connection) {
+    if (call !== connection) return;
+    call = null;
+    dismissIncoming = null;
+    connectedAt = null;
+    clearInterval(callTimer);
+    releaseCall();
+    status(busyElsewhere?"Busy on another device":"Idle");
+    refreshPresence();
+  }
   function bindCall(connection) {
     call = connection;
     refreshPresence();
     status("Connecting");
     connection.on("accept", () => {
       if(call!==connection)return;
+      dismissIncoming=null;
       connectedAt=Date.now();clearInterval(callTimer);
       status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
     });
     for (const event of ["disconnect", "cancel", "reject", "error"]) {
-      connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); refreshPresence(); } });
+      connection.on(event, () => finishCall(connection));
     }
   }
   let enabling;
@@ -121,6 +162,7 @@
     stream.getTracks().forEach(track=>track.stop());
     const data = await rpc("voice_access.get_access_token");
     const branding=await rpc("voice_settings.branding");
+    deviceId = crypto.randomUUID();
     device = new window.Twilio.Device(data.token);
     if(device.audio?.incoming)device.audio.incoming(false);
     let ring;
@@ -146,7 +188,8 @@
       catch (_) { device.unregister(); status("Authorization expired"); }
     });
     device.on("incoming", incoming => {
-      if (call || dialing) { incoming.reject(); return; }
+      // ignore() is local; reject() would decline the shared identity's invitation.
+      if (call || dialing || busyElsewhere) { incoming.ignore(); return; }
       if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
       bindCall(incoming);
       startRing();
@@ -155,8 +198,25 @@
       dialog.show();
       const number=incoming.parameters?.From||"Unknown caller";
       const popup=new frappe.ui.Dialog({title:__("Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
-        primary_action_label:__("Accept"),primary_action:()=>{popup.hide();incoming.accept();},
-        secondary_action_label:__("Reject"),secondary_action:()=>{popup.hide();incoming.reject();}});
+        primary_action_label:__("Accept"),primary_action:async()=>{
+          if (dialing || call!==incoming) return;
+          dialing=true;popup.disable_primary_action();
+          try {
+            if (!await claimCall("incoming")) {
+              busyElsewhere=true;dismissIncoming?.();
+              frappe.msgprint(__("Agent is busy on another device."));
+              return;
+            }
+            if (call!==incoming || !registered) {releaseCall();return;}
+            dismissIncoming=null;popup.hide();incoming.accept();
+          } catch (_) {
+            if (call===incoming) {incoming.ignore();finishCall(incoming);}
+            else releaseCall();
+            stopRing();popup.hide();notice?.close();
+            frappe.msgprint(__("Unable to reserve this call."));
+          } finally {dialing=false;refreshPresence();}
+        },
+        secondary_action_label:__("Reject"),secondary_action:()=>{if(!dialing&&call===incoming){popup.hide();incoming.reject();}}});
       const root=popup.fields_dict.caller.$wrapper;
       $("<h4>").text(number).appendTo(root);
       const detail=$("<div>").addClass("text-muted").appendTo(root);
@@ -165,13 +225,17 @@
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
         try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abipay Dialer",{body:"Open AriPay to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
       }
+      dismissIncoming=()=>{
+        if(call!==incoming)return;
+        incoming.ignore();finishCall(incoming);stopRing();popup.hide();notice?.close();
+      };
       for(const event of ["accept","cancel","reject","disconnect","error"])incoming.on(event,()=>{popup.hide();notice?.close();});
       rpc("voice_crm.identify_caller",{number}).then(result=>{
         if(result.matches.length===1){const m=result.matches[0];detail.text((m.merchant||m.master_data)+" · MID: "+(m.mid||"—"));}
         else detail.text(result.matches.length?"Multiple matching merchants":"Unknown merchant");
       }).catch(()=>{});
     });
-    device.on("error", () => { stopPresence(); status("Voice connection error"); });
+    device.on("error", () => { if (!call && !dialing) stopPresence(); status("Voice connection error"); });
     device.on("registered", () => { registered=true; startPresence(); });
     device.on("unregistered", () => { registered=false; stopPresence(); });
     device.on("destroyed", () => { registered=false; stopPresence(); });
@@ -279,10 +343,18 @@
       ],
       primary_action_label: __("Call"),
       primary_action: async values => {
-        if (!device || call || dialing) return frappe.msgprint(__("Enable calling first or end the active call."));
-        dialing=true; refreshPresence();
-        try { bindCall(await device.connect({params:{To:values.destination, CallerId:values.caller_id}})); }
-        catch (_) { status("Call failed"); }
+        if (!device || !registered || call || dialing) return frappe.msgprint(__("Enable calling first or end the active call."));
+        dialing=true;
+        try {
+          if (!await claimCall("outgoing")) {
+            busyElsewhere=true;status("Busy on another device");
+            return frappe.msgprint(__("Agent is busy on another device or has an active queue invitation."));
+          }
+          if (!registered) throw new Error("Calling unavailable");
+          const connection = await device.connect({params:{To:values.destination,CallerId:values.caller_id,VoiceDevice:deviceId,VoiceReservation:reservation}});
+          if (connection.status()==="closed") throw new Error("Call closed");
+          bindCall(connection);
+        } catch (_) { releaseCall();status("Call failed"); }
         finally { dialing=false; refreshPresence(); }
       }
     });

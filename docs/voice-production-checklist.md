@@ -6,6 +6,7 @@ Do not enable voice until all gates pass. No separate server is required.
 - Install compatible Twilio Python SDK and bundle the official browser SDK locally.
 - Verify account, all assigned numbers, application and signed HTTPS webhooks.
 - Validate permissions, incoming/outgoing calls, merchant identification and task creation.
+- Multi-device gate: sign in as one agent on two browsers/devices; race outgoing and incoming acceptance, verify only one reservation wins, idle heartbeat/unregister cannot clear the owner, and the non-owner ignores (not globally rejects) incoming calls. Verify hangup releases the reservation, queue routing skips the busy agent, and stale reservations expire. Deploy server and browser assets together; older browser assets cannot authorize outgoing calls. Test background suspension/network loss and provider-leg reconciliation before enabling live calls; browser leases are not proof that a provider leg has terminated.
 - Complete conference ownership, hold/resume, warm/blind transfer, queue and routing.
 - Validate consent, recording access, history and dashboard.
 - Confirm existing WhatsApp and CRM regression checks.
