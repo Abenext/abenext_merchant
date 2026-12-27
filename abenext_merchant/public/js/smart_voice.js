@@ -104,7 +104,23 @@
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
     stream.getTracks().forEach(track=>track.stop());
     const data = await rpc("voice_access.get_access_token");
+    const branding=await rpc("voice_settings.branding");
     device = new window.Twilio.Device(data.token);
+    if(device.audio?.incoming)device.audio.incoming(false);
+    let ring;
+    function stopRing(){if(ring){clearInterval(ring.timer);ring.context.close().catch(()=>{});ring=null;}}
+    function startRing(){
+      stopRing();
+      if(!branding.ringtone_enabled||!branding.ringtone_volume)return;
+      const AudioContext=window.AudioContext||window.webkitAudioContext;
+      if(!AudioContext)return;
+      try{
+        const context=new AudioContext();
+        const pulse=()=>{if(context.state!=="running")return;const osc=context.createOscillator(),gain=context.createGain();osc.frequency.value=440;gain.gain.value=Math.min(1,branding.ringtone_volume/100)*0.12;osc.connect(gain);gain.connect(context.destination);osc.start();osc.stop(context.currentTime+0.35);};
+        context.resume().catch(()=>{});pulse();ring={context,timer:setInterval(pulse,1500)};
+      }catch(e){}
+    }
+    device.on("destroyed",stopRing);
     device.on("tokenWillExpire", async () => {
       try { device.updateToken((await rpc("voice_access.get_access_token")).token); }
       catch (_) { device.unregister(); status("Authorization expired"); }
@@ -113,6 +129,8 @@
       if (call) { incoming.reject(); return; }
       if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
       bindCall(incoming);
+      startRing();
+      for(const event of ["accept","reject","cancel","disconnect","error"])incoming.on(event,stopRing);
       status("Incoming call");
       dialog.show();
       const number=incoming.parameters?.From||"Unknown caller";
