@@ -86,8 +86,7 @@
       }}
     ]});panel.show();
   }
-  function renderKeypad() {
-    const root=dialog.fields_dict.keypad.$wrapper;
+  function renderKeypad(root) {
     root.empty();
     const grid=$("<div>").css({display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:"8px"}).appendTo(root);
     for(const [digit,letters] of [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]]){
@@ -112,7 +111,11 @@
       title: __("AriPay Smart Connect"),
       fields: [
         {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data"},
-        {fieldname:"keypad",fieldtype:"HTML"},
+        {fieldname:"keypad",label:__("Keypad"),fieldtype:"Button",click:()=>{
+          const pad=new frappe.ui.Dialog({title:__("Keypad"),fields:[{fieldname:"keys",fieldtype:"HTML"}]});
+          renderKeypad(pad.fields_dict.keys.$wrapper);
+          pad.show();
+        }},
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
         {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1},
         {fieldname:"enable", label:__("Enable Calling"), fieldtype:"Button", click: async () => {
@@ -129,7 +132,6 @@
         catch (_) { status("Call failed"); }
       }
     });
-    renderKeypad();
     dialog.show();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
       dialog.set_value("destination", data.cell || data.business || "");
