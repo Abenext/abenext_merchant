@@ -17,6 +17,8 @@ def schema():
         {"fieldname":"duration_seconds","label":"Duration (Seconds)","fieldtype":"Int"},
         {"fieldname":"recording_sid","label":"Recording SID","fieldtype":"Data"},
         {"fieldname":"recording_consent","label":"Recording Consent","fieldtype":"Check"},
+        {"fieldname":"review_status","label":"Review Status","fieldtype":"Select","options":"Pending\nReviewed","default":"Pending"},
+        {"fieldname":"reviewed_at","label":"Reviewed At","fieldtype":"Datetime"},
         {"fieldname":"recording_status","label":"Recording Status","fieldtype":"Data"},
     ]
 
@@ -59,3 +61,21 @@ def attach_recording(call_sid, recording_sid, status):
     doc.recording_sid = recording_sid
     doc.recording_status = status
     doc.save(ignore_permissions=True)
+
+@frappe.whitelist(methods=["POST"])
+def mark_reviewed(call_sid):
+    from abenext_merchant.support.voice_access import agent_access
+    from abenext_merchant.support.voice_conference import sid
+    provider,cfg,agent,numbers=agent_access()
+    root=sid(call_sid,"CA")
+    with frappe.cache().lock("aripay-review-"+root,timeout=60,blocking_timeout=5):
+        row=frappe.db.get_value(DOCTYPE,root,["agent","business_number","master_data","call_status"],as_dict=True)
+        if not row or row.agent!=frappe.session.user or row.business_number not in numbers:
+            frappe.throw("Call unavailable",frappe.PermissionError)
+        if row.master_data:
+            frappe.get_doc("Master Data",row.master_data).check_permission("read")
+        if row.call_status!="completed":
+            frappe.throw("Only completed calls can be reviewed")
+        frappe.db.set_value(DOCTYPE,root,{"review_status":"Reviewed","reviewed_at":frappe.utils.now_datetime()})
+        frappe.db.commit()
+        return {"status":"Reviewed"}
