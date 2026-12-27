@@ -1,0 +1,31 @@
+"""Internal conference dialing; not enabled in production webhooks yet."""
+from abenext_merchant.support.voice_conference import sid, audio_url
+from abenext_merchant.support.voice_crm import normalize_number
+from abenext_merchant.support.voice_access import identity
+from abenext_merchant.support.voice_numbers import verified_numbers
+import frappe
+
+def dial_customer(client, provider, cfg, root_call_sid, user, destination, business_number):
+    root = sid(root_call_sid,"CA")
+    destination = normalize_number(destination)
+    assignment = cfg.get("agents",{}).get(user,{})
+    if not destination or assignment.get("enabled") is not True or assignment.get("outgoing") is not True or not frappe.db.get_value("User",user,"enabled"):
+        raise ValueError("Call not authorized")
+    if business_number not in assignment.get("numbers",[]) or business_number not in verified_numbers(provider,cfg):
+        raise ValueError("Caller ID not authorized")
+    if cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations",[]):
+        raise ValueError("Destination not authorized")
+    leg = client.calls(root).fetch()
+    if leg.account_sid != provider["account_sid"] or leg.from_ != "client:"+identity(user):
+        raise ValueError("Root call identity mismatch")
+    return client.conferences("aripay-"+root).participants.create(
+        from_=business_number,to=destination,beep="false",
+        start_conference_on_enter=True,end_conference_on_exit=True,timeout=25)
+
+def agent_twiml(root_call_sid, wait_url):
+    from twilio.twiml.voice_response import VoiceResponse
+    response = VoiceResponse()
+    response.dial().conference("aripay-"+sid(root_call_sid,"CA"),
+        start_conference_on_enter=True,end_conference_on_exit=False,
+        wait_url=audio_url(wait_url),wait_method="GET",beep="false")
+    return response
