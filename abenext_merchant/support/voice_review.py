@@ -17,6 +17,7 @@ def run_pending():
         where c.call_status=%s and c.review_status=%s and c.started_at<=%s
         and not exists (select 1 from `tabMerchant Follow Up Task` t
             where t.task_name=concat(%s,c.call_sid))
+        and not exists (select 1 from `tabAriPay Pending Merchant Identification` p where p.call_sid=c.call_sid)
         order by c.started_at asc,c.name asc limit 100""",("completed","Pending",cutoff,"Call follow-up "),as_dict=True)
     for item in rows:
         try:
@@ -30,7 +31,10 @@ def run_pending():
                 assignment=cfg.get("agents",{}).get(row.agent,{})
                 if assignment.get("enabled") is not True or row.business_number not in assignment.get("numbers",[]):
                     continue
-                create_for_call(row.call_sid,row.customer_number,row.agent,"Unreviewed Call")
+                result=create_for_call(row.call_sid,row.customer_number,row.agent,"Unreviewed Call")
+                if result.get("status") in ("Unmatched","Needs merchant selection","Needs assignment"):
+                    from abenext_merchant.support.voice_unmatched import remember
+                    remember(row.call_sid,row.customer_number,row.business_number,"Unreviewed Call: "+result["status"])
         except Exception:
             frappe.db.rollback()
             frappe.log_error(title="Unreviewed call follow-up failed")
