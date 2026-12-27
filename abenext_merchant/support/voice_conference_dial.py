@@ -18,16 +18,18 @@ def dial_customer(client, provider, cfg, root_call_sid, user, destination, busin
     leg = client.calls(root).fetch()
     if leg.account_sid != provider["account_sid"] or leg.from_ != "client:"+identity(user):
         raise ValueError("Root call identity mismatch")
+    from abenext_merchant.support.voice_settings import operational_settings
     return client.conferences("aripay-"+root).participants.create(
         from_=business_number,to=destination,beep="false",
-        start_conference_on_enter=True,end_conference_on_exit=True,timeout=25)
+        start_conference_on_enter=True,end_conference_on_exit=True,timeout=operational_settings()["ring_timeout_seconds"])
 
 def agent_twiml(root_call_sid, wait_url):
     from twilio.twiml.voice_response import VoiceResponse
     response = VoiceResponse()
-    response.dial().conference("aripay-"+sid(root_call_sid,"CA"),
-        start_conference_on_enter=True,end_conference_on_exit=False,
-        wait_url=audio_url(wait_url),wait_method="GET",beep="false")
+    from abenext_merchant.support.voice_settings import operational_settings
+    response.dial(time_limit=operational_settings()["max_call_seconds"]).conference("aripay-"+sid(root_call_sid,"CA"),
+        start_conference_on_enter=True,end_conference_on_exit=True,
+        wait_url=audio_url(wait_url),wait_method="POST",beep="false")
     return response
 
 def incoming_candidates(provider, cfg, business_number):
@@ -45,7 +47,7 @@ def customer_wait_twiml(root_call_sid, cfg):
     base = cfg.get("public_base_url","").rstrip("/")
     wait_url = audio_url(base+"/api/method/abenext_merchant.support.voice_music.queue")
     # Dial timeLimit bounds the whole conference leg, not just queue waiting.
-    response.dial().conference("aripay-"+sid(root_call_sid,"CA"),
+    response.dial(time_limit=operational_settings()["max_call_seconds"]).conference("aripay-"+sid(root_call_sid,"CA"),
         start_conference_on_enter=False,end_conference_on_exit=True,
         wait_url=wait_url,wait_method="POST",beep="false")
     return response
