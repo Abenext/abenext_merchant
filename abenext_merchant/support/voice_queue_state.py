@@ -20,6 +20,7 @@ def install_schema():
         {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Waiting\nInviting\nConnected\nExpired\nCancelled","reqd":1},
         {"fieldname":"assigned_agent","label":"Assigned Agent","fieldtype":"Link","options":"User"},
         {"fieldname":"conference_sid","label":"Conference SID","fieldtype":"Data"},
+        {"fieldname":"invited_call_sid","label":"Invited Call SID","fieldtype":"Data","unique":1},
     ]
     frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"autoname":"field:root_call_sid","fields":fields,"permissions":[{"role":"System Manager","read":1,"report":1}]}).insert()
 
