@@ -470,6 +470,7 @@
       ],
       primary_action_label: __("Call"),
       primary_action: async values => {
+        if(navigator.onLine===false)return frappe.msgprint(__("Internet connection required for calling."));
         if (!device || !registered || call || dialing) return frappe.msgprint(__("Enable calling first or end the active call."));
         dialing=true;
         try {
@@ -485,6 +486,9 @@
         finally { dialing=false; if(registered)refreshPresence();else scheduleReconnect(); }
       }
     });
+    dialog.$wrapper.addClass("aripay-mobile-dialer");
+    const input=dialog.fields_dict.destination.$input;
+    if(input)input.attr({inputmode:"tel",autocomplete:"tel"});
     if(!silent)dialog.show();
     rpc("voice_settings.branding").then(data=>{dialog.set_title(data.dialer_name);}).catch(()=>{});
     dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"440px",marginLeft:"auto",marginRight:"auto"});

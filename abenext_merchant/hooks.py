@@ -8,6 +8,8 @@ required_apps = ["erpnext"]
 
 fixtures = []
 
+app_include_css = ["/assets/abenext_merchant/css/aripay_voice_mobile.css"]
+
 app_include_js = [
     "voice_sdk.bundle.js",
     "/assets/abenext_merchant/js/merchant_incoming_call.js",

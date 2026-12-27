@@ -1,0 +1,10 @@
+.aripay-mobile-dialer .modal-body{overscroll-behavior:contain}
+.aripay-mobile-dialer .btn{min-height:44px}
+@media(max-width:600px){
+.aripay-mobile-dialer .modal-dialog{width:calc(100% - 16px)!important;max-width:none!important;margin:8px auto!important}
+.aripay-mobile-dialer .modal-content{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column}
+.aripay-mobile-dialer .modal-body{overflow-y:auto;min-height:0}
+.aripay-mobile-dialer .modal-footer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.aripay-mobile-dialer input,.aripay-mobile-dialer select{font-size:16px;min-height:44px}
+.aripay-mobile-dialer .modal-footer .btn-primary{width:100%}
+}

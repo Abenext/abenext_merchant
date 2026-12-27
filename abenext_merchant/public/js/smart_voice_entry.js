@@ -1,32 +1,17 @@
 (() => {
   "use strict";
-  let installPrompt;
-  window.addEventListener("beforeinstallprompt",event=>{event.preventDefault();installPrompt=event;});
+  let initialized=false;
   function installOption(){
     if(document.getElementById("aripay-install-calling"))return;
-    if(!document.querySelector('link[rel="manifest"]')){
-      const manifest=document.createElement("link");manifest.rel="manifest";manifest.href="/api/method/abenext_merchant.support.voice_manifest.manifest";document.head.appendChild(manifest);
-    }
-    if("serviceWorker" in navigator&&window.isSecureContext){
-      // Asset-scoped worker only; do not replace an existing ERP/HRMS root worker.
-      navigator.serviceWorker.register("/assets/abenext_merchant/voice/sw.js",{scope:"/assets/abenext_merchant/voice/"}).catch(()=>{});
-    }
-    if(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone)return;
-    const button=document.createElement("button");
-    button.id="aripay-install-calling";button.type="button";button.className="btn btn-default btn-sm";
-    button.textContent=__("Install Calling App");
-    button.style.cssText="position:fixed;bottom:24px;left:112px;z-index:1000";
-    button.addEventListener("click",async()=>{
-      if(installPrompt){
-        const prompt=installPrompt;installPrompt=null;await prompt.prompt();
-        const choice=await prompt.userChoice;if(choice.outcome==="accepted")button.remove();
-      }else frappe.msgprint(__("On iPhone, open Safari Share and choose Add to Home Screen. On desktop or Android, use the browser menu Install App or Add to Home Screen if available."));
-    });
-    document.body.appendChild(button);
-    window.addEventListener("appinstalled",()=>button.remove(),{once:true});
+    const button=document.createElement("a");
+    button.id="aripay-install-calling";button.className="btn btn-default btn-sm";
+    button.href="/aripay-call/";button.textContent=__("Install Calling App");
+    button.style.cssText="min-height:44px;display:flex;align-items:center;justify-content:center";
+    document.getElementById("aripay-voice-actions")?.appendChild(button);
   }
   frappe.after_ajax(() => {
-    if (!frappe.session || frappe.session.user === "Guest") return;
+    if (initialized || !frappe.session || frappe.session.user === "Guest") return;
+    initialized=true;
     frappe.call({method:"abenext_merchant.support.voice_access.available", type:"POST"})
       .then(r => {
         if (!r.message || !r.message.enabled || !window.aripaySmartVoice) return;
@@ -37,9 +22,13 @@
           button.className = "btn btn-default btn-sm";
           button.textContent = __("Abipay Dialer");
           frappe.call({method:"abenext_merchant.support.voice_settings.branding"}).then(r=>{if(r.message?.dialer_name)button.textContent=r.message.dialer_name;}).catch(()=>{});
-          button.style.cssText = "position:fixed;bottom:24px;left:24px;z-index:1000";
+          button.style.cssText = "min-height:44px";
           button.addEventListener("click", () => window.aripaySmartVoice.open());
-          document.body.appendChild(button);
+          const actions=document.createElement("div");
+          actions.id="aripay-voice-actions";
+          actions.style.cssText="position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:calc(12px + env(safe-area-inset-left));right:auto;max-width:calc(100% - 24px);display:flex;flex-wrap:wrap;gap:6px;z-index:1000";
+          actions.appendChild(button);
+          document.body.appendChild(actions);
         }
         installOption();
         window.aripaySmartVoice.autoRegister().catch(()=>{});

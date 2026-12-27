@@ -24,3 +24,5 @@ jobs:
             node --check "$f" || exit 1
           done
       - run: python -m json.tool abenext_merchant/public/voice/manifest.webmanifest >/dev/null
+      - run: node --check abenext_merchant/public/voice/launcher.js
+      - run: node --check abenext_merchant/www/aripay-call/sw.js

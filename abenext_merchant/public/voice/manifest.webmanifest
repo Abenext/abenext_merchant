@@ -1,9 +1,9 @@
 {
-  "id": "/app?aripay_voice=1",
+  "id": "/aripay-call/",
   "name": "Abipay Dialer",
   "short_name": "Abipay Dialer",
-  "start_url": "/app?aripay_voice=1",
-  "scope": "/app",
+  "start_url": "/aripay-call/",
+  "scope": "/aripay-call/",
   "display": "standalone",
   "background_color": "#101216",
   "theme_color": "#101216",
