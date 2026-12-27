@@ -15,7 +15,7 @@ def invitation():
         return {"status":"Ignored"}
     client = Client(provider["account_sid"],provider["auth_token"])
     call = client.calls(leg).fetch()
-    rows = frappe.db.sql("select name, assigned_agent, conference_sid, root_call_sid, status, expires_at from `tabAriPay Voice Queue` where invited_call_sid=%s for update",(leg,),as_dict=True)
+    rows = frappe.db.sql("select name, assigned_agent, conference_sid, root_call_sid, business_number, status, expires_at from `tabAriPay Voice Queue` where invited_call_sid=%s for update",(leg,),as_dict=True)
     if not rows or rows[0].status!="Inviting":
         return {"status":"Ignored"}
     row = rows[0]
@@ -27,6 +27,8 @@ def invitation():
             frappe.throw("Conference mismatch",frappe.PermissionError)
         members = client.conferences(row.conference_sid).participants.list()
         if any(p.call_sid==leg and p.status=="connected" for p in members) and any(p.call_sid==row.root_call_sid for p in members):
+            from abenext_merchant.support.voice_session_events import register
+            register(client,provider,cfg,row.root_call_sid,row.conference_sid,leg,row.root_call_sid,row.assigned_agent,row.business_number)
             frappe.db.set_value(DOCTYPE,row.name,"status","Connected")
             return {"status":"Connected"}
     if call.status in ("busy","failed","no-answer","canceled","completed"):
