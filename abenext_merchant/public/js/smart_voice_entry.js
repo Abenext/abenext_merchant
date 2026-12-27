@@ -1,43 +1,61 @@
 (() => {
   "use strict";
-  let initialized=false;
-  function installOption(){
-    if(document.getElementById("aripay-install-calling"))return;
-    const button=document.createElement("a");
-    button.id="aripay-install-calling";button.className="btn btn-default btn-sm";
-    button.href="/aripay-call/";button.textContent=__("Install Calling App");
-    button.style.cssText="min-height:44px;display:flex;align-items:center;justify-content:center";
-    document.getElementById("aripay-voice-actions")?.appendChild(button);
+  let started=false, opening=false;
+  const check=()=>frappe.call({method:"abenext_merchant.support.voice_access.available",type:"POST"}).then(r=>r.message||{});
+  const manager=()=>frappe.user.has_role("System Manager")||frappe.session.user==="Administrator";
+  async function openDialer(merchant){
+    if(opening)return;
+    opening=true;
+    try{
+      const access=await check();
+      if(!access.enabled){
+        frappe.msgprint(__("Calling is not configured or your user has no assigned calling number. Contact your System Manager."));
+        return;
+      }
+      if(!window.aripaySmartVoice||!window.Twilio?.Device){
+        frappe.msgprint(__("Voice SDK unavailable. Refresh the page or contact support."));return;
+      }
+      window.aripaySmartVoice.open(merchant);
+    }catch(e){frappe.msgprint(__("Unable to check calling access. Please try again."));}
+    finally{opening=false;}
   }
-  frappe.after_ajax(() => {
-    if (initialized || !frappe.session || frappe.session.user === "Guest") return;
-    initialized=true;
-    frappe.call({method:"abenext_merchant.support.voice_access.available", type:"POST"})
-      .then(r => {
-        if (!r.message || !r.message.enabled || !window.aripaySmartVoice) return;
-        if (!document.getElementById("aripay-smart-voice-launch")) {
-          const button = document.createElement("button");
-          button.id = "aripay-smart-voice-launch";
-          button.type = "button";
-          button.className = "btn btn-default btn-sm";
-          button.textContent = __("Abenext Dialer");
-          frappe.call({method:"abenext_merchant.support.voice_settings.branding"}).then(r=>{if(r.message?.dialer_name)button.textContent=r.message.dialer_name;}).catch(()=>{});
-          button.style.cssText = "min-height:44px";
-          button.addEventListener("click", () => window.aripaySmartVoice.open());
-          const actions=document.createElement("div");
-          actions.id="aripay-voice-actions";
-          actions.style.cssText="position:fixed;bottom:calc(16px + env(safe-area-inset-bottom));left:calc(12px + env(safe-area-inset-left));right:auto;max-width:calc(100% - 24px);display:flex;flex-wrap:wrap;gap:6px;z-index:1000";
-          actions.appendChild(button);
-          document.body.appendChild(actions);
-        }
-        installOption();
-        window.aripaySmartVoice.autoRegister().catch(()=>{});
-        if(new URLSearchParams(window.location.search).get("aripay_voice")==="1")window.aripaySmartVoice.open();
-        frappe.ui.form.on("Master Data", {
-          refresh(frm) {
-            if (!frm.is_new()) frm.add_custom_button(__("Call Merchant"), () => window.aripaySmartVoice.open(frm.doc.name));
-          }
-        });
-      }).catch(() => {});
+  function mount(){
+    const nav=document.querySelector("header.navbar .navbar-collapse > ul.navbar-nav")||document.querySelector("header.navbar ul.navbar-nav:last-child");
+    if(!nav||document.getElementById("abenext-navbar-dialer"))return;
+    const li=document.createElement("li");
+    li.id="abenext-navbar-dialer";li.className="nav-item";
+    const button=document.createElement("button");
+    button.type="button";button.className="btn-reset nav-link text-muted";
+    button.title=__("Abenext Dialer");button.setAttribute("aria-label",__("Abenext Dialer"));
+    button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.8 3.4a2 2 0 0 1-.5 2.1L8.1 10.5a16 16 0 0 0 5.4 5.4l1.3-1.3a2 2 0 0 1 2.1-.5l3.4.8a2 2 0 0 1 1.7 2z"/></svg>';
+    button.addEventListener("click",()=>openDialer());
+    li.appendChild(button);
+    const anchor=nav.querySelector(".dropdown-notifications");
+    nav.insertBefore(li,anchor||nav.firstChild);
+  }
+  function launchRequested(){
+    const url=new URL(window.location.href);
+    if(url.searchParams.get("aripay_voice")!=="1")return;
+    url.searchParams.delete("aripay_voice");
+    window.history.replaceState(window.history.state,"",url.pathname+url.search+url.hash);
+    openDialer();
+  }
+  frappe.after_ajax(async()=>{
+    if(started||!frappe.session||frappe.session.user==="Guest")return;
+    started=true;
+    let access={};
+    try{access=await check();}catch(e){}
+    if(manager()||access.enabled){
+      mount();
+      const observer=new MutationObserver(()=>mount());
+      observer.observe(document.body,{childList:true,subtree:true});
+    }
+    launchRequested();
+    if(access.enabled){
+      window.aripaySmartVoice?.autoRegister().catch(()=>{});
+      frappe.ui.form.on("Master Data",{refresh(frm){
+        if(!frm.is_new())frm.add_custom_button(__("Call Merchant"),()=>openDialer(frm.doc.name));
+      }});
+    }
   });
 })();
