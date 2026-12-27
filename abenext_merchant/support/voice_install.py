@@ -10,6 +10,7 @@ def install():
     additions={
         voice_history.DOCTYPE:[x for x in voice_history.schema() if x["fieldname"] in ("review_status","reviewed_at")],
         voice_settings.DOCTYPE:[
+            {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abipay Dialer","reqd":1},
             {"fieldname":"review_timeout_minutes","label":"Review Timeout Minutes","fieldtype":"Int","default":"30"},
             {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
             {"fieldname":"follow_up_due_days","label":"Follow Up Due Days","fieldtype":"Int","default":"1"},
