@@ -48,4 +48,6 @@ def dispatch_invitation(queue_name):
         frappe.db.commit()
         client = Client(provider["account_sid"],provider["auth_token"])
         participant = invite_incoming_agent(client,provider,cfg,row.root_call_sid,row.conference_sid,row.business_number,user)
+        frappe.db.set_value(DOCTYPE,row.name,"invited_call_sid",participant.call_sid)
+        frappe.db.commit()
         return {"status":"Inviting","participant_sid":participant.call_sid}
