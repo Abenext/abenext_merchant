@@ -38,6 +38,7 @@
           document.body.appendChild(button);
         }
         installOption();
+        window.aripaySmartVoice.autoRegister().catch(()=>{});
         if(new URLSearchParams(window.location.search).get("aripay_voice")==="1")window.aripaySmartVoice.open();
         frappe.ui.form.on("Master Data", {
           refresh(frm) {
