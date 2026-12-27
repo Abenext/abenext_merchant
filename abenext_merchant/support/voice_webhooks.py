@@ -57,6 +57,10 @@ def incoming():
         return xml_response(response)
     from abenext_merchant.support.voice_queue import incoming_policy
     decision = incoming_policy(provider,cfg,number)
+    opts=operational_settings()
+    if cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True and opts["recording_enabled"] and opts["record_incoming"] and decision["action"] in ("Ring","Queue"):
+        from abenext_merchant.support.voice_recording_policy import consent_prompt
+        return xml_response(consent_prompt(cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.incoming_consent"))
     if decision["action"] == "Ring" and cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True:
         from abenext_merchant.support.voice_queue_state import enqueue
         from abenext_merchant.support.voice_conference_dial import customer_wait_twiml
@@ -115,3 +119,27 @@ def outgoing_result():
 def _missed(form):
     from abenext_merchant.support.voice_conference import sid
     frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=sid(form.get("CallSid"),"CA"),reason="Missed Call",enqueue_after_commit=True)
+
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def incoming_consent():
+    from twilio.rest import Client
+    from twilio.twiml.voice_response import VoiceResponse
+    from abenext_merchant.support.voice_conference import sid
+    from abenext_merchant.support.voice_recording_consent import remember_customer
+    from abenext_merchant.support.voice_queue_state import enqueue
+    from abenext_merchant.support.voice_conference_dial import customer_wait_twiml
+    provider,cfg,form=request_data("incoming_consent")
+    root=sid(form.get("CallSid"),"CA")
+    client=Client(provider["account_sid"],provider["auth_token"])
+    call=client.calls(root).fetch()
+    number=normalize_number(call.to)
+    if call.account_sid!=provider["account_sid"] or call.direction!="inbound" or number not in verified_numbers(provider,cfg) or (cfg.get("live_calls") is not True and normalize_number(call.from_) not in cfg.get("test_destinations",[])):
+        frappe.throw("Call identity mismatch",frappe.PermissionError)
+    if cfg.get("conference_incoming_enabled") is not True or cfg.get("queue_dispatch_enabled") is not True:
+        response=VoiceResponse()
+        response.hangup()
+        return xml_response(response)
+    remember_customer(provider,client,root,root,form.get("Digits")=="1")
+    enqueue(provider,cfg,root,number)
+    return xml_response(customer_wait_twiml(root,cfg))
