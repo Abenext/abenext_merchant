@@ -16,3 +16,17 @@ def wait_expired(queued_at,now,max_wait_seconds=None):
         max_wait_seconds = operational_settings()["queue_wait_seconds"]
     limit = max(15,min(int(max_wait_seconds),300))
     return (now-queued_at).total_seconds() >= limit
+
+def incoming_policy(provider,cfg,business_number,last_assigned=None,merchant_agent=None):
+    agents = next_agents(provider,cfg,business_number,last_assigned,merchant_agent)
+    if agents:
+        return {"action":"Ring","agents":agents}
+    settings = operational_settings()
+    return {"action":settings["all_agents_busy_action"],"agents":[]}
+
+def timeout_policy(expires_at,now):
+    if now < expires_at:
+        return None
+    settings = operational_settings()
+    return {"action":settings["queue_timeout_action"],
+            "announcement":settings["queue_timeout_announcement"]}
