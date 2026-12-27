@@ -7,6 +7,7 @@ import stat
 import frappe
 from abenext_merchant.support.twilio_provider import config_dir, load_config
 from abenext_merchant.support.voice_crm import normalize_number
+from abenext_merchant.support.voice_numbers import verified_numbers
 
 def settings():
     private = frappe.get_site_path("private")
@@ -36,7 +37,7 @@ def agent_access():
     try:
         provider, cfg = settings()
         agent = cfg.get("agents", {}).get(user, {})
-        verified = {provider.get("business_number")} if provider.get("phone_number_sid") else set()
+        verified = verified_numbers(provider, cfg)
         numbers = sorted({n for n in agent.get("numbers", []) if n in verified and normalize_number(n) == n})
         if agent.get("enabled") is not True or not numbers:
             raise ValueError("No assignment")
