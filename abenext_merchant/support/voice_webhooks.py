@@ -2,6 +2,7 @@
 import frappe
 from abenext_merchant.support.voice_access import settings, identity
 from abenext_merchant.support.voice_crm import normalize_number
+from abenext_merchant.support.voice_numbers import verified_numbers
 
 def request_data(endpoint):
     from twilio.request_validator import RequestValidator
@@ -37,11 +38,11 @@ def outgoing():
         and frappe.db.get_value("User", user, "enabled")
         and selected in agent.get("numbers", [])
         for user, agent in cfg.get("agents", {}).items())
-    if not allowed or not provider.get("phone_number_sid") or not number or selected != number or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])):
+    if not allowed or selected not in verified_numbers(provider, cfg) or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])):
         response.say("This call is not authorized.")
         response.hangup()
     else:
-        response.dial(destination, caller_id=number, time_limit=600)
+        response.dial(destination, caller_id=selected, time_limit=600)
     return xml_response(response)
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -49,8 +50,8 @@ def incoming():
     from twilio.twiml.voice_response import VoiceResponse
     provider, cfg, form = request_data("incoming")
     response = VoiceResponse()
-    number = provider.get("business_number")
-    if not number or normalize_number(form.get("To")) != number or (cfg.get("live_calls") is not True and normalize_number(form.get("From")) not in cfg.get("test_destinations", [])):
+    number = normalize_number(form.get("To"))
+    if not number or number not in verified_numbers(provider, cfg) or (cfg.get("live_calls") is not True and normalize_number(form.get("From")) not in cfg.get("test_destinations", [])):
         response.reject()
         return xml_response(response)
     agents = [identity(user) for user, agent in cfg.get("agents", {}).items()
