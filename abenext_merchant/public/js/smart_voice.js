@@ -100,6 +100,9 @@
   async function enable() {
     if (device) return;
     if (!window.Twilio || !window.Twilio.Device) throw new Error("Voice SDK not installed");
+    if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw new Error("Secure microphone access required");
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    stream.getTracks().forEach(track=>track.stop());
     const data = await rpc("voice_access.get_access_token");
     device = new window.Twilio.Device(data.token);
     device.on("tokenWillExpire", async () => {
@@ -170,6 +173,7 @@
   function open(merchant) {
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("AriPay Smart Connect"),
+      size: "small",
       fields: [
         {fieldname:"call_header",fieldtype:"HTML"},
         {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data",onchange:lookupCaller},
@@ -195,6 +199,7 @@
       }
     });
     dialog.show();
+    dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"440px",marginLeft:"auto",marginRight:"auto"});
     refreshHeader();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
       dialog.set_value("destination", data.cell || data.business || "");
