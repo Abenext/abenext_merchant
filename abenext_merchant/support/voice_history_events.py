@@ -94,10 +94,12 @@ def capture_queue(name):
                 "master_data":matches[0].name if len(matches)==1 else None,"customer_number":customer,
                 "business_number":row.business_number,"call_status":"completed","started_at":started or frappe.utils.now_datetime(),
                 "duration_seconds":int(leg.duration),"review_status":"Pending"}).insert(ignore_permissions=True)
-        recordings=client.conferences(cf.sid).recordings.list(limit=2)
+        from abenext_merchant.support.voice_session import DOCTYPE as SESSION
+        consented_sid=frappe.db.get_value(SESSION,root,"consented_recording_sid")
+        recordings=client.conferences(cf.sid).recordings.list(limit=2) if consented_sid else []
         if len(recordings)==1:
             rec=recordings[0]
-            if rec.account_sid==provider["account_sid"] and rec.status=="completed" and rec.conference_sid==cf.sid:
+            if rec.sid==consented_sid and rec.account_sid==provider["account_sid"] and rec.status=="completed" and rec.conference_sid==cf.sid:
                 frappe.db.set_value(DOCTYPE,root,{"recording_sid":sid(rec.sid,"RE"),"recording_status":"completed","recording_consent":1})
             elif rec.status in ("in-progress","processing","stopped","paused"):
                 frappe.db.commit()
