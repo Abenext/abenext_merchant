@@ -10,6 +10,7 @@ LIMITS = {
     "presence_expiry_seconds": (45,15,180),
     "music_volume": (60,0,100),
     "voicemail_max_seconds": (120,10,600),
+    "follow_up_due_days": (1,0,30),
 }
 def install_schema():
     if frappe.session.user != "Administrator":
@@ -21,6 +22,7 @@ def install_schema():
     fields += [
         {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
         {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
+        {"fieldname":"follow_up_priority","label":"Automatic Follow Up Priority","fieldtype":"Select","options":"Low\nMedium\nHigh","default":"Medium","reqd":1},
         {"fieldname":"follow_up_default_agent","label":"Default Follow Up Agent","fieldtype":"Link","options":"User"},
         {"fieldname":"voicemail_enabled","label":"Enable Voicemail","fieldtype":"Check","default":"0"},
         {"fieldname":"voicemail_consent_announcement","label":"Voicemail Consent Announcement","fieldtype":"Small Text","default":"To consent to recording and leave a voicemail, press one. Otherwise hang up."},
@@ -69,4 +71,6 @@ def operational_settings():
     result["auto_voicemail_task"] = bool(doc.get("auto_voicemail_task")) if doc else True
     result["auto_missed_call_task"] = bool(doc.get("auto_missed_call_task")) if doc else True
     result["follow_up_default_agent"] = doc.get("follow_up_default_agent") if doc else None
+    priority = doc.get("follow_up_priority") if doc else None
+    result["follow_up_priority"] = priority if priority in ("Low","Medium","High") else "Medium"
     return result
