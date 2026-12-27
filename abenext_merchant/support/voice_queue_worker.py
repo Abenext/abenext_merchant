@@ -51,3 +51,50 @@ def dispatch_invitation(queue_name):
         frappe.db.set_value(DOCTYPE,row.name,"invited_call_sid",participant.call_sid)
         frappe.db.commit()
         return {"status":"Inviting","participant_sid":participant.call_sid}
+
+def expire_waiting(queue_name):
+    from twilio.rest import Client
+    from twilio.twiml.voice_response import VoiceResponse
+    from abenext_merchant.support.voice_conference import sid
+    from abenext_merchant.support.voice_crm import normalize_number
+    provider,cfg = settings()
+    if cfg.get("queue_dispatch_enabled") is not True:
+        return
+    with frappe.cache().lock("aripay-voice-queue-dispatch",timeout=120,blocking_timeout=1):
+        row = frappe.db.get_value(DOCTYPE,queue_name,["root_call_sid","business_number","status","expires_at"],as_dict=True)
+        if not row or row.status!="Waiting":
+            return
+        policy = timeout_policy(frappe.utils.get_datetime(row.expires_at),frappe.utils.now_datetime())
+        if not policy:
+            return
+        client = Client(provider["account_sid"],provider["auth_token"])
+        root = sid(row.root_call_sid,"CA")
+        call = client.calls(root).fetch()
+        if call.account_sid!=provider["account_sid"] or normalize_number(call.to)!=row.business_number:
+            raise ValueError("Queue call identity mismatch")
+        if call.status in ("queued","ringing","in-progress"):
+            response = VoiceResponse()
+            if policy["action"] in ("Announcement","Voicemail"):
+                response.say(policy["announcement"])
+            # Voicemail is intentionally not recorded until consent and storage are implemented.
+            response.hangup()
+            client.calls(root).update(twiml=str(response))
+        frappe.db.set_value(DOCTYPE,queue_name,"status","Expired")
+        frappe.db.commit()
+
+def run_pending():
+    try:
+        _,cfg = settings()
+    except (OSError,ValueError):
+        return
+    if cfg.get("queue_dispatch_enabled") is not True or not frappe.db.exists("DocType",DOCTYPE):
+        return
+    for decision in plan_pending():
+        try:
+            if decision["action"]=="Expire":
+                expire_waiting(decision["queue"])
+            elif decision["action"]=="Invite":
+                dispatch_invitation(decision["queue"])
+        except Exception:
+            frappe.db.rollback()
+            frappe.log_error(title="Voice queue dispatch requires reconciliation")
