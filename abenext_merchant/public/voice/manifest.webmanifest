@@ -1,0 +1,18 @@
+{
+  "id": "/app?aripay_voice=1",
+  "name": "AriPay Smart Connect",
+  "short_name": "AriPay Calling",
+  "start_url": "/app?aripay_voice=1",
+  "scope": "/app",
+  "display": "standalone",
+  "background_color": "#101216",
+  "theme_color": "#101216",
+  "icons": [
+    {
+      "src": "/assets/abenext_merchant/voice/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
