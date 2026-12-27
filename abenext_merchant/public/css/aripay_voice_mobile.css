@@ -8,3 +8,24 @@
 .aripay-mobile-dialer input,.aripay-mobile-dialer select{font-size:16px;min-height:44px}
 .aripay-mobile-dialer .modal-footer .btn-primary{width:100%}
 }
+
+/* Leave the existing AI launcher untouched; stack the two calling shortcuts above it. */
+#abenext-floating-dialer,#abenext-floating-whatsapp{
+  position:fixed!important;right:calc(24px + env(safe-area-inset-right,0px))!important;
+  width:52px!important;height:52px!important;min-height:52px!important;padding:0!important;
+  display:flex!important;align-items:center;justify-content:center;border-radius:50%!important;
+  border:1px solid rgba(255,255,255,.28)!important;color:#fff!important;
+  box-shadow:0 5px 18px rgba(32,36,80,.24)!important;z-index:1045;
+  cursor:pointer;transition:transform .15s ease,box-shadow .15s ease;
+}
+#abenext-floating-dialer{bottom:calc(114px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#5366e8,#7647ce)!important}
+#abenext-floating-whatsapp{bottom:calc(178px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#20bd69,#128c7e)!important}
+#abenext-floating-dialer:hover,#abenext-floating-whatsapp:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(32,36,80,.3)!important}
+#abenext-floating-dialer:focus-visible,#abenext-floating-whatsapp:focus-visible{outline:3px solid #a9b4ff;outline-offset:3px}
+#abenext-floating-dialer svg,#abenext-floating-whatsapp svg{width:26px;height:26px;flex-shrink:0;pointer-events:none}
+@media(max-width:600px){
+ #abenext-floating-dialer,#abenext-floating-whatsapp{right:calc(16px + env(safe-area-inset-right,0px))!important;width:48px!important;height:48px!important;min-height:48px!important}
+ #abenext-floating-dialer{bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
+ #abenext-floating-whatsapp{bottom:calc(166px + env(safe-area-inset-bottom,0px))!important}
+}
+@media(prefers-reduced-motion:reduce){#abenext-floating-dialer,#abenext-floating-whatsapp{transition:none}}
