@@ -19,7 +19,8 @@ def install_schema():
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     for kind in ("hold","transfer","queue"):
         fields += [{"fieldname":kind+"_music_enabled","label":kind.title()+" Music Enabled","fieldtype":"Check","default":"1"},
-                   {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"}]
+                   {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"},
+                   {"fieldname":kind+"_music_file","label":kind.title()+" MP3 (Public Audio)","fieldtype":"Attach"}]
     frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"issingle":1,
         "fields":fields,"permissions":[{"role":"System Manager","read":1,"write":1}]}).insert()
 
@@ -35,4 +36,12 @@ def operational_settings():
     for kind in ("hold","transfer","queue"):
         result[kind+"_music_enabled"] = bool(doc.get(kind+"_music_enabled")) if doc else True
         result[kind+"_music_url"] = doc.get(kind+"_music_url") if doc else None
+        if doc and doc.get(kind+"_music_file"):
+            from urllib.parse import quote
+            path = doc.get(kind+"_music_file")
+            if path.startswith("/files/") and "/" not in path[len("/files/"):] and path.lower().endswith(".mp3"):
+                exists = frappe.db.exists("File",{"file_url":path,"is_private":0,"attached_to_doctype":DOCTYPE,"attached_to_name":DOCTYPE})
+                if exists:
+                    from frappe.utils import get_url
+                    result[kind+"_music_url"] = get_url().rstrip("/") + quote(path,safe="/")
     return result
