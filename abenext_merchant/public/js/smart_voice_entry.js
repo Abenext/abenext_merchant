@@ -31,7 +31,8 @@
           button.id = "aripay-smart-voice-launch";
           button.type = "button";
           button.className = "btn btn-default btn-sm";
-          button.textContent = __("Calling");
+          button.textContent = __("Abipay Dialer");
+          frappe.call({method:"abenext_merchant.support.voice_settings.branding"}).then(r=>{if(r.message?.dialer_name)button.textContent=r.message.dialer_name;}).catch(()=>{});
           button.style.cssText = "position:fixed;bottom:24px;left:24px;z-index:1000";
           button.addEventListener("click", () => window.aripaySmartVoice.open());
           document.body.appendChild(button);
