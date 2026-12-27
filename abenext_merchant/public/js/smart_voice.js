@@ -370,11 +370,38 @@
       {fieldtype:"Button",fieldname:"invite",label:"Invite Agent",click:async()=>{
         const target=panel.get_value("target");
         if(!target)return frappe.msgprint("Select an agent.");
-        await rpc("voice_transfer_state.invite",{root_call_sid:state.root_call_sid,target_user:target,mode:panel.get_value("mode")});
-        frappe.show_alert("Invitation sent. Complete transfer after target joins.");
+        const mode=panel.get_value("mode");
+        await rpc("voice_transfer_state.invite",{root_call_sid:state.root_call_sid,target_user:target,mode});
+        frappe.show_alert(mode==="warm"?"Customer on hold. Consult the target, then complete transfer.":"Customer on hold. Waiting for target to answer.");
+        if(mode==="blind"){
+          for(let attempt=0;attempt<30;attempt++){
+            await new Promise(resolve=>setTimeout(resolve,2000));
+            const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
+            if(result.status==="joined"){
+              const done=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
+              frappe.show_alert(done.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");
+              panel.hide();return;
+            }
+            if(result.status==="ended"){
+              await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
+              frappe.show_alert("Target unavailable; transfer cancelled");return;
+            }
+            if(result.status!=="pending")return;
+          }
+          frappe.msgprint("Transfer still pending. Check status or cancel.");
+        }
       }},
       {fieldtype:"Button",fieldname:"complete",label:"Complete Transfer",click:async()=>{
-        await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});panel.hide();
+        const result=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
+        frappe.show_alert(result.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");panel.hide();
+      }},
+      {fieldtype:"Button",fieldname:"transfer_status",label:"Check Transfer Status",click:async()=>{
+        const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
+        frappe.msgprint("Transfer: "+result.status);
+      }},
+      {fieldtype:"Button",fieldname:"transfer_cancel",label:"Cancel Transfer",click:async()=>{
+        const result=await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
+        frappe.show_alert(result.status==="cancelled"?"Transfer cancelled":"Cancellation pending");
       }}
     ]});panel.show();
   }

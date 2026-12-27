@@ -26,6 +26,12 @@ def start(root_call_sid,agent_consent):
     if root.account_sid!=provider["account_sid"] or root.direction!="inbound" or not eligible(state,"Incoming",True):
         frappe.throw("Recording consent unavailable",frappe.PermissionError)
     with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
+        if frappe.cache().get_value("aripay-transfer-state-"+state.root_call_sid):
+            frappe.throw("Recording unavailable during transfer")
+        # Recheck ownership after acquiring the recording lock.
+        current=frappe.db.get_value(DOCTYPE,state.root_call_sid,["agent","agent_call_sid","status"],as_dict=True)
+        if not current or current.agent!=state.agent or current.agent_call_sid!=state.agent_call_sid or current.status!="active":
+            frappe.throw("Conference ownership changed",frappe.PermissionError)
         recordings=client.conferences(conference).recordings
         if recordings.list(limit=1):
             frappe.throw("A recording already exists for this conference")

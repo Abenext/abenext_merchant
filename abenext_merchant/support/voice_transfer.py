@@ -14,16 +14,16 @@ def start_invitation(client, state, target_user, mode):
             "target_user":target_user,"mode":mode,"status":"invited"}
 
 def verify_join(client, state, transfer):
-    from abenext_merchant.support.voice_access import identity
+    from abenext_merchant.support.voice_access import agent_access
+    from abenext_merchant.support.voice_transfer_policy import target_state
+    provider, _, _, _ = agent_access()
     conference, customer, target_identity = authorize(client,state,transfer["target_user"])
     if transfer.get("conference_sid") != conference or transfer.get("status") != "invited":
         raise ValueError("Transfer mismatch")
     target_sid = sid(transfer["target_call_sid"],"CA")
     if target_sid in (state["agent_call_sid"],customer):
         raise ValueError("Invalid transfer participant")
-    leg = client.calls(target_sid).fetch()
-    participant = client.conferences(conference).participants(target_sid).fetch()
-    if leg.to != "client:"+target_identity or leg.status != "in-progress" or participant.status != "connected":
+    if target_state(client,provider["account_sid"],conference,target_sid,"client:"+target_identity) != "joined":
         frappe.throw("Target agent has not joined")
     return target_sid
 
