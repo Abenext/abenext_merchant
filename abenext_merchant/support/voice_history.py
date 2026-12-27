@@ -41,7 +41,7 @@ def my_history(limit=50):
     agent_access()
     rows = frappe.get_all(DOCTYPE, filters={"agent":user}, fields=[
         "call_sid","master_data","direction","customer_number","business_number",
-        "call_status","started_at","duration_seconds","recording_status"],
+        "call_status","started_at","duration_seconds","recording_status","review_status","reviewed_at"],
         order_by="started_at desc", limit_page_length=max(1,min(int(limit),100)))
     return [row for row in rows if not row.master_data or frappe.has_permission("Master Data", "read", doc=row.master_data)]
 
