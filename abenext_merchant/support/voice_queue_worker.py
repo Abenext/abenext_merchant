@@ -76,8 +76,14 @@ def expire_waiting(queue_name):
             response = VoiceResponse()
             if policy["action"] in ("Announcement","Voicemail"):
                 response.say(policy["announcement"])
-            # Voicemail is intentionally not recorded until consent and storage are implemented.
-            response.hangup()
+            from abenext_merchant.support.voice_settings import operational_settings
+            if policy["action"]=="Voicemail" and operational_settings()["voicemail_enabled"]:
+                from abenext_merchant.support.voice_voicemail import consent_prompt
+                response = consent_prompt(cfg)
+                frappe.db.set_value(DOCTYPE,queue_name,"status","Expired")
+                frappe.db.commit()
+            else:
+                response.hangup()
             client.calls(root).update(twiml=str(response))
         frappe.db.set_value(DOCTYPE,queue_name,"status","Expired")
         frappe.db.commit()
