@@ -9,6 +9,7 @@ required_apps = ["erpnext"]
 fixtures = []
 
 app_include_js = [
+    "voice_sdk.bundle.js",
     "/assets/abenext_merchant/js/merchant_incoming_call.js",
     "/assets/abenext_merchant/js/smart_voice.js",
     "/assets/abenext_merchant/js/smart_voice_entry.js",
