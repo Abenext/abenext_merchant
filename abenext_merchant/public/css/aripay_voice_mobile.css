@@ -20,7 +20,7 @@
 }
 #abenext-floating-dialer{bottom:calc(114px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#5366e8,#7647ce)!important}
 #abenext-floating-whatsapp{bottom:calc(178px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#20bd69,#128c7e)!important}
-#abenext-floating-dialer:hover,#abenext-floating-whatsapp:hover{transform:translateY(-2px);box-shadow:0 8px 22px rgba(32,36,80,.3)!important}
+
 #abenext-floating-dialer:focus-visible,#abenext-floating-whatsapp:focus-visible{outline:3px solid #a9b4ff;outline-offset:3px}
 #abenext-floating-dialer svg,#abenext-floating-whatsapp svg{width:26px;height:26px;flex-shrink:0;pointer-events:none}
 @media(max-width:600px){
@@ -28,4 +28,30 @@
  #abenext-floating-dialer{bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
  #abenext-floating-whatsapp{bottom:calc(166px + env(safe-area-inset-bottom,0px))!important}
 }
-@media(prefers-reduced-motion:reduce){#abenext-floating-dialer,#abenext-floating-whatsapp{transition:none}}
+
+
+/* Hover-only motion: no idle animation or JavaScript timers. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  #abenext-floating-dialer:hover,#abenext-floating-whatsapp:hover{
+    transform:translateY(-3px) scale(1.09);
+    box-shadow:0 0 0 5px var(--abenext-hover-glow),0 8px 24px rgba(32,36,80,.32)!important;
+  }
+  #abenext-floating-dialer{--abenext-hover-glow:rgba(111,90,230,.22)}
+  #abenext-floating-whatsapp{--abenext-hover-glow:rgba(32,189,105,.22)}
+  #abenext-floating-dialer:hover svg{animation:abenext-phone-ring .55s ease-in-out 1}
+  #abenext-floating-whatsapp:hover svg{animation:abenext-chat-pop .45s ease-out 1}
+  #abenext-floating-dialer:active,#abenext-floating-whatsapp:active{transform:scale(.96)}
+}
+@keyframes abenext-phone-ring{
+  0%,100%{transform:rotate(0)}
+  20%,60%{transform:rotate(-14deg)}
+  40%,80%{transform:rotate(14deg)}
+}
+@keyframes abenext-chat-pop{
+  0%,100%{transform:scale(1)}
+  45%{transform:scale(1.17)}
+}
+@media(prefers-reduced-motion:reduce){
+  #abenext-floating-dialer,#abenext-floating-whatsapp{transition:none!important}
+  #abenext-floating-dialer svg,#abenext-floating-whatsapp svg{animation:none!important}
+}
