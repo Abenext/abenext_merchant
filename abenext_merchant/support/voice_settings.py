@@ -22,6 +22,7 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"ringtone_file","label":"Incoming Ringtone MP3 (Public Audio)","fieldtype":"Attach"},
         {"fieldname":"ringtone_enabled","label":"Enable Incoming Ringtone","fieldtype":"Check","default":"1"},
         {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abipay Dialer","reqd":1},
         {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
@@ -65,6 +66,12 @@ def operational_settings():
                 if exists:
                     from frappe.utils import get_url
                     result[kind+"_music_url"] = get_url().rstrip("/") + quote(path,safe="/")
+    result["ringtone_url"]=None
+    path=doc.get("ringtone_file") if doc else None
+    if path and path.startswith("/files/") and "/" not in path[7:] and path.lower().endswith(".mp3"):
+        if frappe.db.exists("File",{"file_url":path,"is_private":0,"attached_to_doctype":DOCTYPE,"attached_to_name":DOCTYPE}):
+            from urllib.parse import quote
+            result["ringtone_url"]=quote(path,safe="/")
     result["ringtone_enabled"] = bool(doc.get("ringtone_enabled")) if doc else True
     result["queue_enabled"] = bool(doc.get("queue_enabled")) if doc else True
     busy = doc.get("all_agents_busy_action") if doc else "Queue"
@@ -90,13 +97,13 @@ def branding():
     from abenext_merchant.support.voice_access import agent_access
     agent_access()
     opts=operational_settings()
-    return {k:opts[k] for k in ("dialer_name","ringtone_enabled","ringtone_volume")}
+    return {k:opts[k] for k in ("dialer_name","ringtone_enabled","ringtone_volume","ringtone_url")}
 
 def organize_fields(fields):
     groups=[
         ("branding","General & Branding",["dialer_name"]),
         ("calling","Calling Settings",["ring_timeout_seconds","max_call_seconds","heartbeat_seconds","presence_expiry_seconds"]),
-        ("audio","Audio Settings",["ringtone_enabled","ringtone_volume"]),
+        ("audio","Audio Settings",["ringtone_enabled","ringtone_volume","ringtone_file"]),
         ("routing","Agent & Routing",["routing_mode"]),
         ("music","Hold & Transfer",["music_volume","hold_music_enabled","hold_music_url","hold_music_file","transfer_music_enabled","transfer_music_url","transfer_music_file"]),
         ("queue","Queue Management",["queue_enabled","queue_wait_seconds","all_agents_busy_action","queue_timeout_action","queue_timeout_announcement","queue_music_enabled","queue_music_url","queue_music_file"]),
