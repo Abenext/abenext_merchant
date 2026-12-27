@@ -28,7 +28,7 @@ def agent_twiml(root_call_sid, wait_url):
     response = VoiceResponse()
     from abenext_merchant.support.voice_settings import operational_settings
     response.dial(time_limit=operational_settings()["max_call_seconds"]).conference("aripay-"+sid(root_call_sid,"CA"),
-        start_conference_on_enter=True,end_conference_on_exit=True,
+        start_conference_on_enter=True,end_conference_on_exit=False,
         wait_url=audio_url(wait_url),wait_method="POST",beep="false")
     return response
 
