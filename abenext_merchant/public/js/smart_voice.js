@@ -1,17 +1,25 @@
 /* Opt-in dialer foundation. Requires locally bundled official Twilio Voice SDK. */
 (() => {
   "use strict";
-  let device, call, dialog, presenceTimer;
+  let device, call, dialog, presenceTimer, presenceGeneration = 0;
   function stopPresence() {
-    clearInterval(presenceTimer);
+    clearTimeout(presenceTimer);
+    presenceGeneration++;
     presenceTimer = null;
     rpc('voice_presence.heartbeat', {available:'false'}).catch(() => {});
   }
   function startPresence() {
-    clearInterval(presenceTimer);
-    const beat = () => rpc('voice_presence.heartbeat', {available:'true'}).catch(() => {});
+    clearTimeout(presenceTimer);
+    const generation = ++presenceGeneration;
+    const beat = async () => {
+      let seconds = 15;
+      try {
+        const data = await rpc('voice_presence.heartbeat', {available:'true'});
+        seconds = Math.max(5, Math.min(60, Number(data.heartbeat_seconds) || 15));
+      } catch (_) {}
+      if (generation === presenceGeneration) presenceTimer = setTimeout(beat, seconds * 1000);
+    };
     beat();
-    presenceTimer = setInterval(beat, 15000);
   }
   const api = "abenext_merchant.support.";
   async function rpc(method, args = {}) {
