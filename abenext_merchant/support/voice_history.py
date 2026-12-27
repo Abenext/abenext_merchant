@@ -79,3 +79,33 @@ def mark_reviewed(call_sid):
         frappe.db.set_value(DOCTYPE,root,{"review_status":"Reviewed","reviewed_at":frappe.utils.now_datetime()})
         frappe.db.commit()
         return {"status":"Reviewed"}
+
+@frappe.whitelist()
+def audio(call_sid):
+    from abenext_merchant.support.voice_access import agent_access
+    from abenext_merchant.support.voice_conference import sid
+    from twilio.rest import Client
+    from werkzeug.wrappers import Response
+    import requests
+    provider,cfg,agent,numbers=agent_access()
+    root=sid(call_sid,"CA")
+    row=frappe.get_doc(DOCTYPE,root)
+    if row.agent!=frappe.session.user or row.business_number not in numbers or not row.recording_consent or row.recording_status!="completed":
+        frappe.throw("Recording unavailable",frappe.PermissionError)
+    if row.master_data:
+        frappe.get_doc("Master Data",row.master_data).check_permission("read")
+    rec=sid(row.recording_sid,"RE")
+    account=sid(provider["account_sid"],"AC")
+    recording=Client(account,provider["auth_token"]).recordings(rec).fetch()
+    if recording.account_sid!=account or recording.call_sid!=root:
+        frappe.throw("Recording mismatch",frappe.PermissionError)
+    url="https://api.twilio.com/2010-04-01/Accounts/"+account+"/Recordings/"+rec+".mp3"
+    with requests.get(url,auth=(account,provider["auth_token"]),stream=True,timeout=(5,20),allow_redirects=False) as response:
+        if response.status_code!=200 or not response.headers.get("Content-Type","").startswith("audio/"):
+            frappe.throw("Recording unavailable")
+        data=bytearray()
+        for chunk in response.iter_content(65536):
+            data.extend(chunk)
+            if len(data)>20*1024*1024:
+                frappe.throw("Recording too large")
+    return Response(bytes(data),content_type="audio/mpeg",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
