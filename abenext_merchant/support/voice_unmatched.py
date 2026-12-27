@@ -60,6 +60,7 @@ def resolve(name,master_data):
                 "due_date":frappe.utils.add_days(frappe.utils.today(),opts["follow_up_due_days"]),
                 "description":"Manual merchant identification for call "+root+" from "+str(row.caller or "")})
             task.insert()
+            frappe.enqueue("abenext_merchant.support.voice_notifications.notify_task",task_name=task.name,enqueue_after_commit=True)
         frappe.db.set_value(DOCTYPE,root,{"status":"Resolved","task":task.name})
         frappe.db.commit()
         return {"status":"Resolved","task":task.name}
