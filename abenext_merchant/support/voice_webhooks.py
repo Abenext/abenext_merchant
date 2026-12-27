@@ -43,6 +43,13 @@ def outgoing():
     if not user or selected not in verified_numbers(provider, cfg) or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])) or not authorize_outgoing(provider, user, form.get("VoiceDevice"), form.get("VoiceReservation"), form.get("CallSid")):
         response.say("This call is not authorized.")
         response.hangup()
+    elif cfg.get("conference_outgoing_enabled") is True:
+        from abenext_merchant.support.voice_outgoing import begin,enabled
+        if not enabled(cfg):
+            response.say("Conference calling unavailable.")
+            response.hangup()
+        else:
+            response=begin(provider,cfg,form.get("CallSid"),user,selected,destination)
     else:
         response.dial(destination, caller_id=selected, action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.outgoing_result",method="POST",timeout=operational_settings()["ring_timeout_seconds"],time_limit=operational_settings()["max_call_seconds"])
     return xml_response(response)

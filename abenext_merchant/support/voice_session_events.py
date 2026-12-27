@@ -24,7 +24,7 @@ def register(client, provider, cfg, root_call_sid, conference_sid, agent_call_si
             raise ValueError("Invalid participant")
     agent_leg = client.calls(agent_call).fetch()
     endpoint = "client:"+identity(user)
-    if endpoint not in (agent_leg.from_,agent_leg.to):
+    if agent_leg.account_sid!=provider["account_sid"] or agent_leg.sid!=agent_call or endpoint not in (agent_leg.from_,agent_leg.to):
         raise ValueError("Agent identity mismatch")
     values = dict(root_call_sid=root,conference_sid=cf,agent_call_sid=agent_call,
                   customer_call_sid=customer_call,agent=user,business_number=business_number,status="active")

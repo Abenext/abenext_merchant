@@ -17,3 +17,19 @@ def eligible(state,direction,agent_granted):
     evidence=frappe.cache().get_value("aripay-recording-customer-"+root) or {}
     return bool(state.status=="active" and evidence.get("leg")==state.customer_call_sid
         and allowed(direction,evidence.get("granted") is True,agent_granted is True))
+
+
+def remember_outgoing_customer(provider,client,row,granted):
+    from abenext_merchant.support.voice_outgoing_policy import customer_matches
+    root=sid(row.root_call_sid,"CA")
+    leg=sid(row.customer_call_sid,"CA")
+    if not customer_matches(client.calls(leg).fetch(),provider["account_sid"],leg,row.business_number,row.destination):
+        raise ValueError("Customer leg mismatch")
+    # The signed customer callback resolves a persisted, unique REST call SID.
+    # A denial is sticky: later duplicate callbacks cannot upgrade it.
+    key="aripay-recording-customer-"+root
+    with frappe.cache().lock(key+":lock",timeout=15,blocking_timeout=3):
+        prior=frappe.cache().get_value(key)
+        if prior and (prior.get("leg")!=leg or prior.get("granted") is not True):
+            granted=False
+        frappe.cache().set_value(key,{"leg":leg,"granted":granted is True},expires_in_sec=28800)

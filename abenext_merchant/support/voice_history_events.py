@@ -115,6 +115,8 @@ def reconcile_completed_queue():
         provider,cfg=settings()
     except (OSError,ValueError):
         return
+    from abenext_merchant.support.voice_outgoing import reconcile
+    reconcile()
     if cfg.get("queue_dispatch_enabled") is not True:
         return
     from abenext_merchant.support.voice_queue_state import DOCTYPE as QUEUE

@@ -186,11 +186,11 @@
   let recordingConsent=false;
   async function autoRecord(connection){
     if(!recordingConsent)return;
-    for(let attempt=0;attempt<15;attempt++){
-      if(call!==connection||connection.status()!=="open")return;
+    for(let attempt=0;attempt<60;attempt++){
+      if(!recordingConsent||call!==connection||connection.status()!=="open")return;
       try{
         const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
-        if(state.available){await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});return;}
+        if(state.available&&recordingConsent&&call===connection&&connection.status()==="open"){await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});return;}
       }catch(e){return;}
       await new Promise(resolve=>setTimeout(resolve,2000));
     }

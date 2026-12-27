@@ -23,7 +23,17 @@ def start(root_call_sid,agent_consent):
     if agent_consent not in (True,"true"):
         frappe.throw("Explicit agent consent required")
     root=client.calls(state.root_call_sid).fetch()
-    if root.account_sid!=provider["account_sid"] or root.direction!="inbound" or not eligible(state,"Incoming",True):
+    if root.account_sid!=provider["account_sid"]:
+        frappe.throw("Recording consent unavailable",frappe.PermissionError)
+    direction="Incoming"
+    from abenext_merchant.support.voice_outgoing import DOCTYPE as OUTGOING
+    if frappe.db.exists("DocType",OUTGOING):
+        outbound=frappe.db.get_value(OUTGOING,state.root_call_sid,["customer_call_sid","conference_sid","status"],as_dict=True)
+        if outbound:
+            if outbound.customer_call_sid!=state.customer_call_sid or outbound.conference_sid!=conference or outbound.status!="Connected":
+                frappe.throw("Outgoing conference mismatch",frappe.PermissionError)
+            direction="Outgoing"
+    if root.direction!="inbound" or not eligible(state,direction,True):
         frappe.throw("Recording consent unavailable",frappe.PermissionError)
     with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
         if frappe.cache().get_value("aripay-transfer-state-"+state.root_call_sid):
