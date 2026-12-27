@@ -33,6 +33,7 @@ def create_for_call(root_call_sid,caller,agent,reason):
                 "status":"Open","priority":opts["follow_up_priority"],
                 "due_date":frappe.utils.add_days(frappe.utils.today(),opts["follow_up_due_days"])})
             task.insert()
+            frappe.enqueue("abenext_merchant.support.voice_notifications.notify_task",task_name=task.name,enqueue_after_commit=True)
             frappe.db.commit()
             return {"status":"Created","name":task.name}
     finally:
