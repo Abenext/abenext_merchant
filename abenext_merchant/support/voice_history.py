@@ -97,7 +97,17 @@ def audio(call_sid):
     rec=sid(row.recording_sid,"RE")
     account=sid(provider["account_sid"],"AC")
     recording=Client(account,provider["auth_token"]).recordings(rec).fetch()
-    if recording.account_sid!=account or recording.call_sid!=root:
+    if recording.account_sid!=account or recording.status!="completed":
+        frappe.throw("Recording mismatch",frappe.PermissionError)
+    if getattr(recording,"conference_sid",None):
+        from abenext_merchant.support.voice_session import DOCTYPE as SESSION
+        conference_sid=frappe.db.get_value(SESSION,root,"conference_sid")
+        if not conference_sid or recording.conference_sid!=conference_sid:
+            frappe.throw("Recording conference mismatch",frappe.PermissionError)
+        conference=Client(account,provider["auth_token"]).conferences(sid(conference_sid,"CF")).fetch()
+        if conference.account_sid!=account or conference.friendly_name!="aripay-"+root:
+            frappe.throw("Recording conference mismatch",frappe.PermissionError)
+    elif recording.call_sid!=root:
         frappe.throw("Recording mismatch",frappe.PermissionError)
     url="https://api.twilio.com/2010-04-01/Accounts/"+account+"/Recordings/"+rec+".mp3"
     with requests.get(url,auth=(account,provider["auth_token"]),stream=True,timeout=(5,20),allow_redirects=False) as response:
