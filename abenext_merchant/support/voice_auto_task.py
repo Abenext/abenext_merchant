@@ -25,10 +25,16 @@ def create_for_call(root_call_sid,caller,agent,reason):
             existing=frappe.db.exists("Merchant Follow Up Task",{"task_name":subject})
             if existing:
                 return {"status":"Existing","name":existing}
-            from abenext_merchant.support.voice_crm import create_follow_up
-            task=create_follow_up(merchant.name,subject,reason+" from "+number)
+            from abenext_merchant.support.voice_settings import operational_settings
+            opts=operational_settings()
+            task=frappe.get_doc({"doctype":"Merchant Follow Up Task","task_name":subject,
+                "master_data":merchant.name,"mid_number":merchant.mid_number,
+                "assigned_to":agent,"description":reason+" from "+number,
+                "status":"Open","priority":opts["follow_up_priority"],
+                "due_date":frappe.utils.add_days(frappe.utils.today(),opts["follow_up_due_days"])})
+            task.insert()
             frappe.db.commit()
-            return {"status":"Created","name":task["name"]}
+            return {"status":"Created","name":task.name}
     finally:
         frappe.set_user(original)
 
