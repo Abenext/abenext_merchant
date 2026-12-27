@@ -82,11 +82,11 @@ def save_account(account_sid, auth_token, phone_number_sid, business_number):
     return {"saved": True, "voice_capable": True}
 
 @frappe.whitelist(methods=["POST"])
-def save_voice(api_key_sid, api_key_secret, application_sid, agent_user, test_destination, incoming=1, outgoing=1):
+def save_voice(api_key_sid, api_key_secret, application_sid, test_destination, agent_user=None, incoming=1, outgoing=1):
     require_manager()
     if not re.fullmatch(r"SK[0-9a-fA-F]{32}", api_key_sid or "") or not re.fullmatch(r"AP[0-9a-fA-F]{32}", application_sid or "") or not api_key_secret or len(api_key_secret)>256:
         frappe.throw("Invalid voice credentials.")
-    if agent_user == "Guest" or not frappe.db.get_value("User", agent_user, "enabled"):
+    if agent_user and (agent_user == "Guest" or not frappe.db.get_value("User", agent_user, "enabled")):
         frappe.throw("Select an enabled agent.")
     if not NUMBER.fullmatch(test_destination or ""):
         frappe.throw("Enter an explicit test number in international format.")
@@ -109,7 +109,8 @@ def save_voice(api_key_sid, api_key_secret, application_sid, agent_user, test_de
             frappe.throw("Voice API key or TwiML application verification failed.")
         # Retain other assigned agents; reset activation and test allowlist explicitly.
         agents = dict(old.get("agents", {}))
-        agents[agent_user] = {"enabled": True, "incoming": str(incoming)=="1", "outgoing": str(outgoing)=="1", "numbers":[p["business_number"]]}
+        if agent_user:
+            agents[agent_user] = {"enabled": True, "incoming": str(incoming)=="1", "outgoing": str(outgoing)=="1", "numbers":[p["business_number"]]}
         old.update(dict(enabled=False, live_calls=False, api_key_sid=api_key_sid,
             api_key_secret=api_key_secret, application_sid=application_sid,
             public_base_url=base_url(), agents=agents, test_destinations=[test_destination],
@@ -133,7 +134,7 @@ def enable_test_voice():
     with frappe.cache().lock("abenext-twilio-config", timeout=120, blocking_timeout=5):
         v=read_private("voice.json")
         p=load_config(frappe.get_site_path("private"))
-        if not v.get("test_destinations") or not v.get("agents") or not verify(p).get("voice_capable"):
+        if not v.get("test_destinations") or not any(a.get("enabled") is True and a.get("numbers") and (a.get("incoming") or a.get("outgoing")) for a in v.get("agents",{}).values()) or not verify(p).get("voice_capable"):
             frappe.throw("Complete verified voice configuration first.")
         if v.get("live_calls") is True:
             frappe.throw("Disable live voice before switching to test mode.")
@@ -147,9 +148,14 @@ def enable_test_voice():
             app=client.applications(v["application_sid"]).fetch()
             if app.account_sid!=p["account_sid"] or app.voice_url!=base+"/api/method/abenext_merchant.support.voice_webhooks.outgoing" or app.voice_method!="POST":
                 raise ValueError("Outgoing callback mismatch")
-            number=Client(p["account_sid"],p["auth_token"],http_client=TwilioHttpClient(timeout=15)).incoming_phone_numbers(p["phone_number_sid"]).fetch()
-            if number.voice_url!=base+"/api/method/abenext_merchant.support.voice_webhooks.incoming" or number.voice_method!="POST" or number.voice_application_sid:
-                raise ValueError("Incoming callback mismatch")
+            provider_client=Client(p["account_sid"],p["auth_token"],http_client=TwilioHttpClient(timeout=15))
+            candidates=dict(v.get("business_numbers",{}))
+            candidates[p["business_number"]]=p["phone_number_sid"]
+            assigned={n for a in v.get("agents",{}).values() if a.get("enabled") is True for n in a.get("numbers",[])}
+            for n in assigned:
+                number=provider_client.incoming_phone_numbers(candidates[n]).fetch()
+                if number.account_sid!=p["account_sid"] or number.phone_number!=n or not number.capabilities.get("voice") or number.voice_url!=base+"/api/method/abenext_merchant.support.voice_webhooks.incoming" or number.voice_method!="POST" or number.voice_application_sid:
+                    raise ValueError("Incoming callback mismatch")
         except Exception:
             frappe.throw("Verify TwiML application and phone number POST webhook URLs in Twilio first.")
         if any(not NUMBER.fullmatch(n) for n in v["test_destinations"]):
@@ -168,3 +174,86 @@ def save_whatsapp(number, messaging_service_sid=""):
             frappe.throw("Configure Twilio account first.")
         write_private("whatsapp.json",dict(number=number,messaging_service_sid=messaging_service_sid,enabled=False))
     return {"saved":True,"enabled":False,"transport":"not_implemented"}
+
+def assignment_snapshot(v,p):
+    numbers=dict(v.get("business_numbers",{}))
+    if p.get("business_number"):
+        numbers[p["business_number"]]=p["phone_number_sid"]
+    return {"numbers":[{"number":n,"phone_sid":sid,"primary":n==p.get("business_number")} for n,sid in sorted(numbers.items())],
+        "agents":[{"user":u,"enabled":a.get("enabled") is True,"incoming":a.get("incoming") is True,"outgoing":a.get("outgoing") is True,"numbers":a.get("numbers",[])} for u,a in sorted(v.get("agents",{}).items())],
+        "voice_enabled":v.get("enabled") is True,"voice_configured":bool(v.get("api_key_sid"))}
+
+@frappe.whitelist(methods=["POST"])
+def assignments():
+    require_manager()
+    return assignment_snapshot(read_private("voice.json"),load_config(frappe.get_site_path("private")))
+
+def editable_config():
+    v=read_private("voice.json")
+    p=load_config(frappe.get_site_path("private"))
+    if not p or not v.get("api_key_sid"):
+        frappe.throw("Configure account and calling credentials first.")
+    if v.get("enabled") is True or v.get("live_calls") is True:
+        frappe.throw("Disable calling and finish active calls before editing assignments.")
+    return v,p
+
+@frappe.whitelist(methods=["POST"])
+def save_number(number,phone_sid):
+    require_manager()
+    if not NUMBER.fullmatch(number or "") or not re.fullmatch(r"PN[0-9a-fA-F]{32}",phone_sid or ""):
+        frappe.throw("Invalid calling number or SID.")
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        v,p=editable_config()
+        if number==p["business_number"] and phone_sid!=p["phone_number_sid"]:
+            frappe.throw("Primary number belongs to Account & Number settings.")
+        if not verify(dict(p,business_number=number,phone_number_sid=phone_sid)).get("voice_capable"):
+            frappe.throw("Number ownership or voice capability verification failed.")
+        numbers=dict(v.get("business_numbers",{}))
+        if number!=p["business_number"]:
+            numbers[number]=phone_sid
+        v["business_numbers"]=numbers
+        write_private("voice.json",v)
+        return assignment_snapshot(v,p)
+
+@frappe.whitelist(methods=["POST"])
+def remove_number(number):
+    require_manager()
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        v,p=editable_config()
+        if number==p["business_number"] or any(number in a.get("numbers",[]) for a in v.get("agents",{}).values()):
+            frappe.throw("Primary or assigned numbers cannot be removed.")
+        v.setdefault("business_numbers",{}).pop(number,None)
+        write_private("voice.json",v)
+        return assignment_snapshot(v,p)
+
+@frappe.whitelist(methods=["POST"])
+def save_agent(user,numbers,enabled=1,incoming=1,outgoing=1):
+    require_manager()
+    if isinstance(numbers,str):
+        numbers=frappe.parse_json(numbers)
+    if not isinstance(numbers,list) or not numbers or len(numbers)>20 or any(not isinstance(n,str) or not NUMBER.fullmatch(n) for n in numbers):
+        frappe.throw("Select valid assigned numbers.")
+    if not isinstance(user,str) or user=="Guest" or not frappe.db.get_value("User",user,"enabled"):
+        frappe.throw("Select an enabled ERP user.")
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        v,p=editable_config()
+        from .voice_numbers import verified_numbers
+        if not set(numbers).issubset(verified_numbers(p,v)):
+            frappe.throw("Assigned numbers must be verified.")
+        agents=v.setdefault("agents",{})
+        row=dict(agents.get(user,{}))
+        row.update(enabled=str(enabled)=="1",incoming=str(incoming)=="1",outgoing=str(outgoing)=="1",numbers=sorted(set(numbers)))
+        if row["enabled"] and not (row["incoming"] or row["outgoing"]):
+            frappe.throw("Select at least one calling direction.")
+        agents[user]=row
+        write_private("voice.json",v)
+        return assignment_snapshot(v,p)
+
+@frappe.whitelist(methods=["POST"])
+def remove_agent(user):
+    require_manager()
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        v,p=editable_config()
+        v.setdefault("agents",{}).pop(user,None)
+        write_private("voice.json",v)
+        return assignment_snapshot(v,p)
