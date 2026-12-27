@@ -16,6 +16,7 @@ app_include_js = [
     "/assets/abenext_merchant/js/voice_voicemail.js",
     "/assets/abenext_merchant/js/voice_unmatched.js",
     "/assets/abenext_merchant/js/voice_history.js",
+    "/assets/abenext_merchant/js/voice_dashboard.js",
 ]
 
 # Gated by private voice configuration; scheduler cadence is not a precise timeout.
