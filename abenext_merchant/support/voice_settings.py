@@ -19,6 +19,9 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
+        {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
+        {"fieldname":"follow_up_default_agent","label":"Default Follow Up Agent","fieldtype":"Link","options":"User"},
         {"fieldname":"voicemail_enabled","label":"Enable Voicemail","fieldtype":"Check","default":"0"},
         {"fieldname":"voicemail_consent_announcement","label":"Voicemail Consent Announcement","fieldtype":"Small Text","default":"To consent to recording and leave a voicemail, press one. Otherwise hang up."},
         {"fieldname":"queue_enabled","label":"Enable Call Queue","fieldtype":"Check","default":"1"},
@@ -63,4 +66,7 @@ def operational_settings():
     result["queue_timeout_announcement"] = (doc.get("queue_timeout_announcement") if doc else None) or "All agents are busy. Please call again later."
     result["voicemail_enabled"] = bool(doc.get("voicemail_enabled")) if doc else False
     result["voicemail_consent_announcement"] = (doc.get("voicemail_consent_announcement") if doc else None) or "To consent to recording and leave a voicemail, press one. Otherwise hang up."
+    result["auto_voicemail_task"] = bool(doc.get("auto_voicemail_task")) if doc else True
+    result["auto_missed_call_task"] = bool(doc.get("auto_missed_call_task")) if doc else True
+    result["follow_up_default_agent"] = doc.get("follow_up_default_agent") if doc else None
     return result
