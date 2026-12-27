@@ -129,6 +129,21 @@ def reconcile_pending():
                         if cf.account_sid==provider["account_sid"] and cf.status in ("init","in-progress") and any(p.call_sid==row.root_call_sid for p in client.conferences(cf.sid).participants.list()):
                             frappe.db.set_value(DOCTYPE,row.name,"conference_sid",cf.sid)
                             break
+                elif row.status=="Inviting" and not row.invited_call_sid and row.conference_sid and row.assigned_agent:
+                    # Recover only a uniquely identifiable existing participant.
+                    cf = client.conferences(row.conference_sid).fetch()
+                    if cf.account_sid!=provider["account_sid"] or cf.friendly_name!="aripay-"+row.root_call_sid:
+                        continue
+                    matches = []
+                    for member in client.conferences(cf.sid).participants.list():
+                        if member.call_sid==row.root_call_sid:
+                            continue
+                        leg = client.calls(member.call_sid).fetch()
+                        if leg.account_sid==provider["account_sid"] and leg.to=="client:"+identity(row.assigned_agent):
+                            matches.append(leg.sid)
+                    if len(matches)==1:
+                        frappe.db.set_value(DOCTYPE,row.name,"invited_call_sid",matches[0])
+                    # No match is ambiguous: retain reservation, never blindly redial.
                 elif row.status=="Inviting" and row.invited_call_sid:
                     leg = client.calls(row.invited_call_sid).fetch()
                     if leg.account_sid!=provider["account_sid"] or leg.to!="client:"+identity(row.assigned_agent):
