@@ -41,3 +41,13 @@ def create_follow_up(master_data, subject, description="", due_date=None):
         "priority": "Medium", "due_date": due_date or None})
     task.insert()
     return {"name": task.name}
+
+@frappe.whitelist()
+def identify_caller(number):
+    from abenext_merchant.support.voice_access import agent_access
+    from abenext_merchant.support.voice_voicemail_management import merchant_matches
+    agent_access()
+    number=normalize_number(number)
+    matches=merchant_matches(number)
+    return {"number":number,"agent":frappe.session.user,"agent_name":frappe.db.get_value("User",frappe.session.user,"full_name"),
+            "matches":[merchant_numbers(row.name) for row in matches]}
