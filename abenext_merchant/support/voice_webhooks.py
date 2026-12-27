@@ -66,6 +66,12 @@ def incoming():
         response.reject(reason="busy")
     elif decision["action"] == "Disconnect":
         response.hangup()
+    elif decision["action"]=="Queue" and cfg.get("queue_dispatch_enabled") is True:
+        from abenext_merchant.support.voice_queue_state import enqueue
+        from abenext_merchant.support.voice_conference_dial import customer_wait_twiml
+        root = form.get("CallSid")
+        enqueue(provider,cfg,root,number)
+        return xml_response(customer_wait_twiml(root,cfg))
     else:
         # Fail closed until the durable queue dispatcher is installed and tested.
         response.say(operational_settings()["queue_timeout_announcement"])
