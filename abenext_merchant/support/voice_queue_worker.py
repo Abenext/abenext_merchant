@@ -113,7 +113,7 @@ def reconcile_pending():
     provider,cfg = settings()
     client = Client(provider["account_sid"],provider["auth_token"])
     rows = frappe.get_all(DOCTYPE,filters={"status":["in",["Waiting","Inviting"]]},
-        fields=["name","root_call_sid","conference_sid","status","invited_call_sid","assigned_agent"],limit_page_length=100)
+        fields=["name","root_call_sid","conference_sid","status","invited_call_sid","assigned_agent"],order_by="queued_at asc, name asc",limit_page_length=100)
     for row in rows:
         try:
             with frappe.cache().lock("aripay-voice-queue-dispatch",timeout=120,blocking_timeout=1):
