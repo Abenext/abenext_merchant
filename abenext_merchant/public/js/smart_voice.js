@@ -115,7 +115,23 @@
       bindCall(incoming);
       status("Incoming call");
       dialog.show();
-      frappe.confirm(__("Accept incoming call?"), () => incoming.accept(), () => incoming.reject());
+      const number=incoming.parameters?.From||"Unknown caller";
+      const popup=new frappe.ui.Dialog({title:__("Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
+        primary_action_label:__("Accept"),primary_action:()=>{popup.hide();incoming.accept();},
+        secondary_action_label:__("Reject"),secondary_action:()=>{popup.hide();incoming.reject();}});
+      const root=popup.fields_dict.caller.$wrapper;
+      $("<h4>").text(number).appendTo(root);
+      const detail=$("<div>").addClass("text-muted").appendTo(root);
+      popup.show();
+      let notice;
+      if(document.hidden&&window.Notification&&Notification.permission==="granted"){
+        try{notice=new Notification("AriPay incoming call",{body:"Open AriPay to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
+      }
+      for(const event of ["accept","cancel","reject","disconnect","error"])incoming.on(event,()=>{popup.hide();notice?.close();});
+      rpc("voice_crm.identify_caller",{number}).then(result=>{
+        if(result.matches.length===1){const m=result.matches[0];detail.text((m.merchant||m.master_data)+" · MID: "+(m.mid||"—"));}
+        else detail.text(result.matches.length?"Multiple matching merchants":"Unknown merchant");
+      }).catch(()=>{});
     });
     device.on("error", () => { stopPresence(); status("Voice connection error"); });
     device.on("registered", startPresence);
@@ -188,6 +204,11 @@
           try { await enable(); } catch (_) { frappe.msgprint(__("Voice setup or permission unavailable.")); }
         }},
         {fieldname:"conference",label:__("Hold / Transfer"),fieldtype:"Button",click:async()=>{try{await conferenceControls();}catch(e){frappe.msgprint("Conference action unavailable.");}}},
+        {fieldname:"notifications",label:__("Enable Call Notifications"),fieldtype:"Button",click:async()=>{
+          if(!window.Notification)return frappe.msgprint("Desktop notifications unavailable on this device.");
+          const permission=await Notification.requestPermission();
+          frappe.msgprint(permission==="granted"?"Call notifications enabled.":"Notification permission not granted.");
+        }},
         {fieldname:"mute", label:__("Mute / Unmute"), fieldtype:"Button", click: () => { if (call) call.mute(!call.isMuted()); }},
         {fieldname:"hangup", label:__("End Call"), fieldtype:"Button", click: () => { if (call) call.disconnect(); }}
       ],
