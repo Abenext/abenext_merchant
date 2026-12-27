@@ -125,7 +125,7 @@
       popup.show();
       let notice;
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
-        try{notice=new Notification("AriPay incoming call",{body:"Open AriPay to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
+        try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abipay Dialer",{body:"Open AriPay to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
       }
       for(const event of ["accept","cancel","reject","disconnect","error"])incoming.on(event,()=>{popup.hide();notice?.close();});
       rpc("voice_crm.identify_caller",{number}).then(result=>{
@@ -188,7 +188,7 @@
   }
   function open(merchant) {
     if (!dialog) dialog = new frappe.ui.Dialog({
-      title: __("AriPay Smart Connect"),
+      title: __("Abipay Dialer"),
       size: "small",
       fields: [
         {fieldname:"call_header",fieldtype:"HTML"},
@@ -220,6 +220,7 @@
       }
     });
     dialog.show();
+    rpc("voice_settings.branding").then(data=>{dialog.set_title(data.dialer_name);}).catch(()=>{});
     dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"440px",marginLeft:"auto",marginRight:"auto"});
     refreshHeader();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
