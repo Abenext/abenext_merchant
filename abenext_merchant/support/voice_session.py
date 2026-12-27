@@ -40,3 +40,17 @@ def hold_customer(root_call_sid, hold):
         kwargs.update(hold_url=audio_url(base+"/api/method/abenext_merchant.support.voice_music.hold"),hold_method="POST")
     result = participant.update(**kwargs)
     return {"hold":bool(result.hold)}
+
+@frappe.whitelist()
+def controls(agent_call_sid):
+    from twilio.rest import Client
+    provider,cfg,agent,numbers=agent_access()
+    leg=sid(agent_call_sid,"CA")
+    state=frappe.db.get_value(DOCTYPE,{"agent_call_sid":leg,"agent":frappe.session.user,"status":"active"},
+        ["root_call_sid","conference_sid","agent_call_sid","customer_call_sid","business_number","status","agent"],as_dict=True)
+    if not state or state.business_number not in numbers:
+        return {"available":False}
+    client=Client(provider["account_sid"],provider["auth_token"])
+    conference,customer=authorize(client,state)
+    targets=[user for user,a in cfg.get("agents",{}).items() if user!=frappe.session.user and a.get("enabled") is True and a.get("incoming") is True and state.business_number in a.get("numbers",[]) and frappe.db.get_value("User",user,"enabled")]
+    return {"available":True,"root_call_sid":state.root_call_sid,"targets":targets,"held":bool(client.conferences(conference).participants(customer).fetch().hold)}
