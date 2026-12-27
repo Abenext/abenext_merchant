@@ -97,7 +97,9 @@
       connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); } });
     }
   }
-  async function enable() {
+  let enabling;
+  function enable(){if(!enabling)enabling=enableInternal().finally(()=>{enabling=null;});return enabling;}
+  async function enableInternal() {
     if (device) return;
     if (!window.Twilio || !window.Twilio.Device) throw new Error("Voice SDK not installed");
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw new Error("Secure microphone access required");
@@ -223,7 +225,7 @@
       }catch(e){frappe.msgprint("Audio device unavailable or permission denied.");}
     }});panel.show();
   }
-  function open(merchant) {
+  function open(merchant, silent=false) {
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("Abipay Dialer"),
       size: "small",
@@ -257,7 +259,7 @@
         catch (_) { status("Call failed"); }
       }
     });
-    dialog.show();
+    if(!silent)dialog.show();
     rpc("voice_settings.branding").then(data=>{dialog.set_title(data.dialer_name);}).catch(()=>{});
     dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"440px",marginLeft:"auto",marginRight:"auto"});
     refreshHeader();
@@ -265,5 +267,14 @@
       dialog.set_value("destination", data.cell || data.business || "");
     }).catch(() => status("Merchant unavailable"));
   }
-  window.aripaySmartVoice = {open};
+  async function autoRegister(){
+    const opts=await rpc("voice_settings.branding");
+    if(!opts.auto_register_calling||device)return;
+    if(!navigator.permissions?.query)return;
+    const permission=await navigator.permissions.query({name:"microphone"}).catch(()=>null);
+    if(permission?.state!=="granted")return;
+    open(null,true);
+    try{await enable();}catch(e){status("Enable Calling to reconnect");}
+  }
+  window.aripaySmartVoice = {open,autoRegister};
 })();
