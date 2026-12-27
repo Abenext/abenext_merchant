@@ -38,12 +38,16 @@ def incoming_candidates(provider, cfg, business_number):
         and business_number in assignment.get("numbers",[])
         and frappe.db.get_value("User",user,"enabled")]
 
-def customer_wait_twiml(root_call_sid, wait_url):
+def customer_wait_twiml(root_call_sid, cfg):
     from twilio.twiml.voice_response import VoiceResponse
     response = VoiceResponse()
+    from abenext_merchant.support.voice_settings import operational_settings
+    base = cfg.get("public_base_url","").rstrip("/")
+    wait_url = audio_url(base+"/api/method/abenext_merchant.support.voice_music.queue")
+    # Dial timeLimit bounds the whole conference leg, not just queue waiting.
     response.dial().conference("aripay-"+sid(root_call_sid,"CA"),
         start_conference_on_enter=False,end_conference_on_exit=True,
-        wait_url=audio_url(wait_url),wait_method="GET",beep="false")
+        wait_url=wait_url,wait_method="POST",beep="false")
     return response
 
 def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, business_number, user):
