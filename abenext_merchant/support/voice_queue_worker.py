@@ -86,6 +86,7 @@ def expire_waiting(queue_name):
                 response.hangup()
             client.calls(root).update(twiml=str(response))
         frappe.db.set_value(DOCTYPE,queue_name,"status","Expired")
+        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Missed Call",enqueue_after_commit=True)
         frappe.db.commit()
 
 def run_pending():
@@ -123,6 +124,8 @@ def reconcile_pending():
                     continue
                 if root.status in ("completed","failed","busy","no-answer","canceled"):
                     frappe.db.set_value(DOCTYPE,row.name,"status","Cancelled")
+                    if row.status=="Waiting" and not row.invited_call_sid:
+                        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=row.root_call_sid,reason="Missed Call",enqueue_after_commit=True)
                 elif row.status=="Waiting" and not row.conference_sid:
                     matches = client.conferences.list(friendly_name="aripay-"+row.root_call_sid,limit=5)
                     for cf in matches:
