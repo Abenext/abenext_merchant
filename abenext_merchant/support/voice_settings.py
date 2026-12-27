@@ -39,6 +39,7 @@ def install_schema():
         fields += [{"fieldname":kind+"_music_enabled","label":kind.title()+" Music Enabled","fieldtype":"Check","default":"1"},
                    {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"},
                    {"fieldname":kind+"_music_file","label":kind.title()+" MP3 (Public Audio)","fieldtype":"Attach"}]
+    fields = organize_fields(fields)
     frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"issingle":1,
         "fields":fields,"permissions":[{"role":"System Manager","read":1,"write":1}]}).insert()
 
@@ -86,3 +87,25 @@ def branding():
     from abenext_merchant.support.voice_access import agent_access
     agent_access()
     return {"dialer_name":operational_settings()["dialer_name"]}
+
+def organize_fields(fields):
+    groups=[
+        ("branding","General & Branding",["dialer_name"]),
+        ("calling","Calling Settings",["ring_timeout_seconds","max_call_seconds","heartbeat_seconds","presence_expiry_seconds"]),
+        ("routing","Agent & Routing",["routing_mode"]),
+        ("music","Hold & Transfer",["music_volume","hold_music_enabled","hold_music_url","hold_music_file","transfer_music_enabled","transfer_music_url","transfer_music_file"]),
+        ("queue","Queue Management",["queue_enabled","queue_wait_seconds","all_agents_busy_action","queue_timeout_action","queue_timeout_announcement","queue_music_enabled","queue_music_url","queue_music_file"]),
+        ("voicemail","Voicemail",["voicemail_enabled","voicemail_max_seconds","voicemail_consent_announcement"]),
+        ("followup","Follow Up & Notifications",["auto_voicemail_task","auto_missed_call_task","auto_unreviewed_task","review_timeout_minutes","follow_up_default_agent","follow_up_priority","follow_up_due_days","follow_up_reminders_enabled"])
+    ]
+    remaining={f["fieldname"]:f for f in fields if not f["fieldname"].startswith("voice_section_")}
+    result=[]
+    for key,label,names in groups:
+        items=[remaining.pop(n) for n in names if n in remaining]
+        if items:
+            result.append({"fieldname":"voice_section_"+key,"label":label,"fieldtype":"Section Break"})
+            result.extend(items)
+    if remaining:
+        result.append({"fieldname":"voice_section_other","label":"Other Settings","fieldtype":"Section Break"})
+        result.extend(remaining.values())
+    return result
