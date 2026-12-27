@@ -8,9 +8,11 @@ def install():
     for module in modules:
         module.install_schema()
     additions={
-        voice_history.DOCTYPE:[x for x in voice_history.schema() if x["fieldname"] in ("review_status","reviewed_at")],
+        voice_history.DOCTYPE:voice_history.schema(),
         voice_settings.DOCTYPE:voice_settings.schema(),
+        voice_session.DOCTYPE:[{"fieldname":"consented_recording_sid","label":"Consented Recording SID","fieldtype":"Data"}],
         voice_queue_state.DOCTYPE:[
+            {"fieldname":"invited_call_sid","label":"Invited Call SID","fieldtype":"Data","unique":1},
             {"fieldname":"voicemail_consent","label":"Voicemail Consent","fieldtype":"Check"},
             {"fieldname":"voicemail_recording_sid","label":"Voicemail Recording SID","fieldtype":"Data"},
             {"fieldname":"voicemail_status","label":"Voicemail Status","fieldtype":"Select","options":"New\nListened\nResolved","default":"New"}]}
