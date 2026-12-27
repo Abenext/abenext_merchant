@@ -26,3 +26,5 @@ jobs:
       - run: python -m json.tool abenext_merchant/public/voice/manifest.webmanifest >/dev/null
       - run: node --check abenext_merchant/public/voice/launcher.js
       - run: node --check abenext_merchant/www/aripay-call/sw.js
+      - run: node --check abenext_merchant/public/js/whatsapp_desk.js
+      - run: node --check abenext_merchant/public/js/twilio_settings.js

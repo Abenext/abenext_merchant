@@ -15,6 +15,7 @@ app_include_js = [
     "/assets/abenext_merchant/js/merchant_incoming_call.js",
     "/assets/abenext_merchant/js/smart_voice.js",
     "/assets/abenext_merchant/js/smart_voice_entry.js",
+    "/assets/abenext_merchant/js/whatsapp_desk.js",
     "/assets/abenext_merchant/js/twilio_settings.js",
     "/assets/abenext_merchant/js/voice_voicemail.js",
     "/assets/abenext_merchant/js/voice_unmatched.js",
