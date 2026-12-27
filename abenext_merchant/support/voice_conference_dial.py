@@ -29,3 +29,30 @@ def agent_twiml(root_call_sid, wait_url):
         start_conference_on_enter=True,end_conference_on_exit=False,
         wait_url=audio_url(wait_url),wait_method="GET",beep="false")
     return response
+
+def incoming_candidates(provider, cfg, business_number):
+    if business_number not in verified_numbers(provider,cfg):
+        return []
+    return [user for user, assignment in cfg.get("agents",{}).items()
+        if assignment.get("enabled") is True and assignment.get("incoming") is True
+        and business_number in assignment.get("numbers",[])
+        and frappe.db.get_value("User",user,"enabled")]
+
+def customer_wait_twiml(root_call_sid, wait_url):
+    from twilio.twiml.voice_response import VoiceResponse
+    response = VoiceResponse()
+    response.dial().conference("aripay-"+sid(root_call_sid,"CA"),
+        start_conference_on_enter=False,end_conference_on_exit=True,
+        wait_url=audio_url(wait_url),wait_method="GET",beep="false")
+    return response
+
+def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, business_number, user):
+    from abenext_merchant.support.voice_conference import invite_agent
+    root = sid(root_call_sid,"CA")
+    cf = sid(conference_sid,"CF")
+    if user not in incoming_candidates(provider,cfg,business_number):
+        raise ValueError("Agent unavailable")
+    conference = client.conferences(cf).fetch()
+    if conference.account_sid != provider["account_sid"] or conference.friendly_name != "aripay-"+root:
+        raise ValueError("Conference mismatch")
+    return invite_agent(client,cf,business_number,identity(user))
