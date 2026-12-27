@@ -37,6 +37,7 @@ def finished():
     recording = sid(form.get("RecordingSid"),"RE")
     if frappe.db.exists(DOCTYPE,{"root_call_sid":root,"voicemail_consent":1}):
         frappe.db.set_value(DOCTYPE,root,"voicemail_recording_sid",recording)
+        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Voicemail",enqueue_after_commit=True)
     response = VoiceResponse()
     response.hangup()
     return xml_response(response)
