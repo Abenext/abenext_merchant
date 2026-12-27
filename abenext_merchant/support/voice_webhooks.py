@@ -69,8 +69,10 @@ def incoming():
         for user in decision["agents"][:10]:
             dial.client(identity(user))
     elif decision["action"] == "Busy Tone":
+        _missed(form)
         response.reject(reason="busy")
     elif decision["action"] == "Disconnect":
+        _missed(form)
         response.hangup()
     elif decision["action"]=="Queue" and cfg.get("queue_dispatch_enabled") is True:
         from abenext_merchant.support.voice_queue_state import enqueue
@@ -80,6 +82,7 @@ def incoming():
         return xml_response(customer_wait_twiml(root,cfg))
     else:
         # Fail closed until the durable queue dispatcher is installed and tested.
+        _missed(form)
         response.say(operational_settings()["queue_timeout_announcement"])
         response.hangup()
     return xml_response(response)
@@ -107,3 +110,8 @@ def outgoing_result():
     response=VoiceResponse()
     response.hangup()
     return xml_response(response)
+
+
+def _missed(form):
+    from abenext_merchant.support.voice_conference import sid
+    frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=sid(form.get("CallSid"),"CA"),reason="Missed Call",enqueue_after_commit=True)
