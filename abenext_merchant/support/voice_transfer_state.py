@@ -1,4 +1,5 @@
 """Serialized, consent-aware transfer with recoverable invitation state."""
+import json
 import frappe
 from abenext_merchant.support.voice_access import agent_access, identity
 from abenext_merchant.support.voice_session import DOCTYPE
@@ -21,8 +22,22 @@ def transfer_key(root):
     return "aripay-transfer-state-"+root
 
 
+def pending(root):
+    # Database journal survives worker restarts and Redis eviction.
+    raw=frappe.db.get_value(DOCTYPE,root,"transfer_journal")
+    return json.loads(raw) if raw else frappe.cache().get_value(transfer_key(root))
+
+
 def save(root, transfer):
+    frappe.db.set_value(DOCTYPE,root,"transfer_journal",json.dumps(transfer))
+    frappe.db.commit()
     frappe.cache().set_value(transfer_key(root),transfer,expires_in_sec=28800)
+
+
+def clear(root):
+    frappe.db.set_value(DOCTYPE,root,"transfer_journal",None)
+    frappe.db.commit()
+    frappe.cache().delete_value(transfer_key(root))
 
 
 def hold(client, state, cfg, value):
@@ -42,7 +57,7 @@ def invite(root_call_sid,target_user,mode="warm"):
         client,state=context(root)
         provider,cfg,_,_=agent_access()
         conference,customer,_=authorize(client,state,target_user)
-        if frappe.cache().get_value(transfer_key(root)):
+        if pending(root):
             frappe.throw("Transfer already pending")
         with lock(target_user):
             online,counts=snapshot([target_user],provider)
@@ -52,13 +67,15 @@ def invite(root_call_sid,target_user,mode="warm"):
                 if recording_blocks_transfer(client.conferences(conference).recordings.list(limit=20),provider["account_sid"]):
                     frappe.throw("Stop recording before transferring to another agent")
                 original_hold=bool(client.conferences(conference).participants(customer).fetch().hold)
-                pending={"status":"uncertain","target_user":target_user,"mode":mode,"conference_sid":conference,"original_hold":original_hold}
-                save(root,pending)
+                intent={"status":"uncertain","target_user":target_user,"mode":mode,"conference_sid":conference,"original_hold":original_hold,
+                        "source_user":state.agent,"source_call_sid":state.agent_call_sid,"customer_call_sid":state.customer_call_sid}
+                save(root,intent)
                 # Both modes keep the customer private while target rings.
                 # Blind mode completes without a consultation after verified join.
                 hold(client,state,cfg,True)
                 transfer=start_invitation(client,state,target_user,mode)
-                transfer["original_hold"]=original_hold
+                transfer.update(original_hold=original_hold,source_user=state.agent,
+                                source_call_sid=state.agent_call_sid,customer_call_sid=state.customer_call_sid)
                 save(root,transfer)
         return {"status":"invited","mode":mode}
 
@@ -68,7 +85,7 @@ def status(root_call_sid):
     root=sid(root_call_sid,"CA")
     with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
         client,state=context(root)
-        transfer=frappe.cache().get_value(transfer_key(root))
+        transfer=pending(root)
         if not transfer:
             return {"status":"none"}
         if transfer.get("status")!="invited":
@@ -84,24 +101,27 @@ def complete(root_call_sid):
     root=sid(root_call_sid,"CA")
     with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
         client,state=context(root)
-        transfer=frappe.cache().get_value(transfer_key(root))
+        transfer=pending(root)
         if not transfer or transfer.get("status")!="invited":
             frappe.throw("Transfer unavailable")
         target=verify_join(client,state,transfer)
         _,cfg,_,_=agent_access()
         # Persist handover before removing the old agent. The new owner can
         # control the call even if the old participant removal fails.
-        transfer["status"]="handover"
+        transfer.update(status="handover",source_user=state.agent,source_call_sid=state.agent_call_sid,
+                        customer_call_sid=state.customer_call_sid)
         save(root,transfer)
         frappe.db.set_value(DOCTYPE,root,{"agent":transfer["target_user"],"agent_call_sid":target})
         frappe.db.commit()
         try:
-            client.conferences(state.conference_sid).participants(state.agent_call_sid).delete()
-            hold(client,state,cfg,False)
+            from abenext_merchant.support.voice_transfer_recovery import finish_handover
+            provider,_,_,_=agent_access()
+            if not finish_handover(client,provider,cfg,state,transfer):
+                return {"status":"handover_pending"}
         except Exception:
             frappe.log_error(title="Voice transfer handover requires reconciliation")
             return {"status":"handover_pending"}
-        frappe.cache().delete_value(transfer_key(root))
+        clear(root)
         return {"status":"transferred"}
 
 
@@ -110,8 +130,8 @@ def cancel(root_call_sid):
     root=sid(root_call_sid,"CA")
     with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
         client,state=context(root)
-        transfer=frappe.cache().get_value(transfer_key(root))
-        if not transfer or transfer.get("status")!="invited":
+        transfer=pending(root)
+        if not transfer or transfer.get("status") not in ("invited","cancelling"):
             frappe.throw("Transfer cannot be safely cancelled; reconcile provider state")
         provider,cfg,_,_=agent_access()
         conference,_,target_identity=authorize(client,state,transfer["target_user"])
@@ -120,9 +140,13 @@ def cancel(root_call_sid):
             frappe.throw("Invalid transfer target")
         result=target_state(client,provider["account_sid"],conference,target,"client:"+target_identity)
         if result!="ended":
-            client.calls(target).update(status="completed" if result=="joined" else "canceled")
+            # Persist cancellation intent before the external mutation.
+            transfer["status"]="cancelling"
+            save(root,transfer)
+            leg=client.calls(target).fetch()
+            client.calls(target).update(status="completed" if leg.status=="in-progress" else "canceled")
             if target_state(client,provider["account_sid"],conference,target,"client:"+target_identity)!="ended":
                 return {"status":"cancellation_pending"}
         hold(client,state,cfg,transfer["original_hold"])
-        frappe.cache().delete_value(transfer_key(root))
+        clear(root)
         return {"status":"cancelled"}

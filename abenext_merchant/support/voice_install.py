@@ -10,7 +10,8 @@ def install():
     additions={
         voice_history.DOCTYPE:voice_history.schema(),
         voice_settings.DOCTYPE:voice_settings.schema(),
-        voice_session.DOCTYPE:[{"fieldname":"consented_recording_sid","label":"Consented Recording SID","fieldtype":"Data"}],
+        voice_session.DOCTYPE:[{"fieldname":"consented_recording_sid","label":"Consented Recording SID","fieldtype":"Data"},
+            {"fieldname":"transfer_journal","label":"Transfer Recovery Journal","fieldtype":"Long Text","hidden":1,"read_only":1}],
         voice_queue_state.DOCTYPE:[
             {"fieldname":"invited_call_sid","label":"Invited Call SID","fieldtype":"Data","unique":1},
             {"fieldname":"voicemail_consent","label":"Voicemail Consent","fieldtype":"Check"},

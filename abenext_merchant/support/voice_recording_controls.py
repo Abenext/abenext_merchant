@@ -36,7 +36,8 @@ def start(root_call_sid,agent_consent):
     if root.direction!="inbound" or not eligible(state,direction,True):
         frappe.throw("Recording consent unavailable",frappe.PermissionError)
     with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
-        if frappe.cache().get_value("aripay-transfer-state-"+state.root_call_sid):
+        from abenext_merchant.support.voice_transfer_state import pending
+        if pending(state.root_call_sid):
             frappe.throw("Recording unavailable during transfer")
         # Recheck ownership after acquiring the recording lock.
         current=frappe.db.get_value(DOCTYPE,state.root_call_sid,["agent","agent_call_sid","status"],as_dict=True)

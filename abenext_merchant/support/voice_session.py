@@ -39,7 +39,8 @@ def hold_customer(root_call_sid, hold):
         base = cfg.get("public_base_url","").rstrip("/")
         kwargs.update(hold_url=audio_url(base+"/api/method/abenext_merchant.support.voice_music.hold"),hold_method="POST")
     with frappe.cache().lock("aripay-transfer-"+root_call_sid,timeout=120,blocking_timeout=5):
-        if frappe.cache().get_value("aripay-transfer-state-"+root_call_sid):
+        from abenext_merchant.support.voice_transfer_state import pending
+        if pending(root_call_sid):
             frappe.throw("Finish or cancel the transfer before changing hold")
         authorize(client,state)
         result = participant.update(**kwargs)
