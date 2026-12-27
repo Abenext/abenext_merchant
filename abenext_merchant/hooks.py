@@ -18,4 +18,4 @@ app_include_js = [
 ]
 
 # Gated by private voice configuration; scheduler cadence is not a precise timeout.
-scheduler_events = {"daily":["abenext_merchant.support.voice_notifications.remind_due_tasks"],"cron":{"* * * * *":["abenext_merchant.support.voice_queue_worker.run_pending"]}}
+scheduler_events = {"daily":["abenext_merchant.support.voice_notifications.remind_due_tasks"],"cron":{"* * * * *":["abenext_merchant.support.voice_queue_worker.run_pending","abenext_merchant.support.voice_review.run_pending"]}}
