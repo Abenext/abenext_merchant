@@ -1,0 +1,67 @@
+"""Signed Twilio webhooks. Explicit test destinations only; no live conference controls."""
+import frappe
+from abenext_merchant.support.voice_access import settings, identity
+from abenext_merchant.support.voice_crm import normalize_number
+
+def request_data(endpoint):
+    from twilio.request_validator import RequestValidator
+    provider, cfg = settings()
+    base = cfg.get("public_base_url", "").rstrip("/")
+    if not base.startswith("https://") or "?" in base or "#" in base:
+        frappe.throw("Voice webhook unavailable", frappe.PermissionError)
+    req = frappe.request
+    if req.method != "POST" or req.query_string:
+        frappe.throw("Invalid webhook", frappe.PermissionError)
+    url = base + "/api/method/abenext_merchant.support.voice_webhooks." + endpoint
+    if not RequestValidator(provider["auth_token"]).validate(url, req.form, req.headers.get("X-Twilio-Signature", "")):
+        frappe.throw("Invalid webhook signature", frappe.PermissionError)
+    if req.form.get("AccountSid") != provider["account_sid"]:
+        frappe.throw("Invalid account", frappe.PermissionError)
+    return provider, cfg, req.form
+
+def xml_response(response):
+    from werkzeug.wrappers import Response
+    return Response(str(response), content_type="application/xml; charset=utf-8")
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def outgoing():
+    from twilio.twiml.voice_response import VoiceResponse
+    provider, cfg, form = request_data("outgoing")
+    response = VoiceResponse()
+    caller = form.get("From", "")
+    destination = normalize_number(form.get("To"))
+    number = provider.get("business_number")
+    selected = form.get("CallerId") or number
+    allowed = any(caller == "client:" + identity(user)
+        and agent.get("enabled") is True and agent.get("outgoing") is True
+        and frappe.db.get_value("User", user, "enabled")
+        and selected in agent.get("numbers", [])
+        for user, agent in cfg.get("agents", {}).items())
+    if not allowed or not provider.get("phone_number_sid") or not number or selected != number or not destination or destination not in cfg.get("test_destinations", []):
+        response.say("This call is not authorized.")
+        response.hangup()
+    else:
+        response.dial(destination, caller_id=number, time_limit=600)
+    return xml_response(response)
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def incoming():
+    from twilio.twiml.voice_response import VoiceResponse
+    provider, cfg, form = request_data("incoming")
+    response = VoiceResponse()
+    number = provider.get("business_number")
+    if not number or normalize_number(form.get("To")) != number or normalize_number(form.get("From")) not in cfg.get("test_destinations", []):
+        response.reject()
+        return xml_response(response)
+    agents = [identity(user) for user, agent in cfg.get("agents", {}).items()
+        if agent.get("enabled") is True and agent.get("incoming") is True
+        and number in agent.get("numbers", [])
+        and frappe.db.get_value("User", user, "enabled")]
+    if agents:
+        dial = response.dial(timeout=25)
+        for agent in agents[:10]:
+            dial.client(agent)
+    else:
+        response.say("No agent is available.")
+        response.hangup()
+    return xml_response(response)
