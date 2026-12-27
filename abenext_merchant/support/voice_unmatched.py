@@ -30,3 +30,36 @@ def remember(root,caller,business_number,reason):
 def pending():
     provider,cfg,agent,numbers=agent_access()
     return frappe.get_all(DOCTYPE,filters={"business_number":["in",numbers],"status":"Pending"},fields=["name","caller","business_number","reason","creation"],order_by="creation desc",limit_page_length=100)
+
+@frappe.whitelist(methods=["POST"])
+def resolve(name,master_data):
+    provider,cfg,agent,numbers=agent_access()
+    root=sid(name,"CA")
+    merchant=frappe.get_doc("Master Data",master_data)
+    merchant.check_permission("read")
+    from abenext_merchant.support.voice_settings import operational_settings
+    opts=operational_settings()
+    with frappe.cache().lock("aripay-follow-up-"+root,timeout=60,blocking_timeout=5):
+        row=frappe.db.get_value(DOCTYPE,root,["business_number","caller","status","task"],as_dict=True)
+        if not row or row.business_number not in numbers:
+            frappe.throw("Call unavailable",frappe.PermissionError)
+        if row.status=="Resolved":
+            return {"status":"Resolved"}
+        subject="Call follow-up "+root
+        existing=frappe.db.exists("Merchant Follow Up Task",{"task_name":subject})
+        if existing:
+            task=frappe.get_doc("Merchant Follow Up Task",existing)
+            task.check_permission("read")
+            if task.master_data!=merchant.name:
+                frappe.throw("Existing task has a different merchant")
+        else:
+            task=frappe.get_doc({"doctype":"Merchant Follow Up Task","task_name":subject,
+                "master_data":merchant.name,"mid_number":merchant.mid_number,
+                "assigned_to":frappe.session.user,"status":"Open",
+                "priority":opts["follow_up_priority"],
+                "due_date":frappe.utils.add_days(frappe.utils.today(),opts["follow_up_due_days"]),
+                "description":"Manual merchant identification for call "+root+" from "+str(row.caller or "")})
+            task.insert()
+        frappe.db.set_value(DOCTYPE,root,{"status":"Resolved","task":task.name})
+        frappe.db.commit()
+        return {"status":"Resolved","task":task.name}
