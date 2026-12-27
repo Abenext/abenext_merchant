@@ -1,0 +1,42 @@
+"""Explicit agent consent and verified conference recording controls."""
+import frappe
+from abenext_merchant.support.voice_access import agent_access
+from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference_access import authorize
+from abenext_merchant.support.voice_recording_consent import eligible
+from abenext_merchant.support.voice_session import DOCTYPE
+
+def context(root_call_sid):
+    from twilio.rest import Client
+    provider,cfg,agent,numbers=agent_access()
+    root=sid(root_call_sid,"CA")
+    state=frappe.db.get_value(DOCTYPE,{"root_call_sid":root,"agent":frappe.session.user,"status":"active"},["root_call_sid","conference_sid","agent_call_sid","customer_call_sid","business_number","status","agent"],as_dict=True)
+    if not state or state.business_number not in numbers:
+        frappe.throw("Conference unavailable",frappe.PermissionError)
+    client=Client(provider["account_sid"],provider["auth_token"])
+    conference,customer=authorize(client,state)
+    return provider,client,state,conference
+
+@frappe.whitelist(methods=["POST"])
+def start(root_call_sid,agent_consent):
+    provider,client,state,conference=context(root_call_sid)
+    if agent_consent not in (True,"true"):
+        frappe.throw("Explicit agent consent required")
+    root=client.calls(state.root_call_sid).fetch()
+    if root.account_sid!=provider["account_sid"] or root.direction!="inbound" or not eligible(state,"Incoming",True):
+        frappe.throw("Recording consent unavailable",frappe.PermissionError)
+    with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
+        recordings=client.conferences(conference).recordings
+        if recordings.list(limit=1):
+            frappe.throw("A recording already exists for this conference")
+        rec=recordings.create()
+        return {"recording_sid":sid(rec.sid,"RE"),"status":rec.status}
+
+@frappe.whitelist(methods=["POST"])
+def stop(root_call_sid):
+    provider,client,state,conference=context(root_call_sid)
+    with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
+        for rec in client.conferences(conference).recordings.list(limit=20):
+            if rec.account_sid==provider["account_sid"] and rec.status in ("in-progress","paused"):
+                client.conferences(conference).recordings(rec.sid).update(status="stopped")
+    return {"status":"Stopped"}
