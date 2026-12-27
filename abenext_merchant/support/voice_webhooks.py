@@ -1,4 +1,4 @@
-"""Signed Twilio webhooks. Explicit test destinations only; no live conference controls."""
+"""Signed Twilio webhooks with explicit administrator-controlled live mode."""
 import frappe
 from abenext_merchant.support.voice_access import settings, identity
 from abenext_merchant.support.voice_crm import normalize_number
@@ -37,7 +37,7 @@ def outgoing():
         and frappe.db.get_value("User", user, "enabled")
         and selected in agent.get("numbers", [])
         for user, agent in cfg.get("agents", {}).items())
-    if not allowed or not provider.get("phone_number_sid") or not number or selected != number or not destination or destination not in cfg.get("test_destinations", []):
+    if not allowed or not provider.get("phone_number_sid") or not number or selected != number or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])):
         response.say("This call is not authorized.")
         response.hangup()
     else:
@@ -50,7 +50,7 @@ def incoming():
     provider, cfg, form = request_data("incoming")
     response = VoiceResponse()
     number = provider.get("business_number")
-    if not number or normalize_number(form.get("To")) != number or normalize_number(form.get("From")) not in cfg.get("test_destinations", []):
+    if not number or normalize_number(form.get("To")) != number or (cfg.get("live_calls") is not True and normalize_number(form.get("From")) not in cfg.get("test_destinations", [])):
         response.reject()
         return xml_response(response)
     agents = [identity(user) for user, agent in cfg.get("agents", {}).items()
