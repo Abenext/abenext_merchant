@@ -32,6 +32,9 @@ def hold_customer(root_call_sid, hold):
         frappe.throw("Conference unavailable", frappe.PermissionError)
     client = Client(provider["account_sid"],provider["auth_token"])
     conference, customer = authorize(client,state)
-    music = cfg.get("music",{})
-    result = set_participant_hold(client,conference,customer,hold,music.get("hold_url") if hold else None)
+    from abenext_merchant.support.voice_settings import operational_settings
+    music = operational_settings()
+    if hold and (not music['hold_music_enabled'] or not music['hold_music_url']):
+        frappe.throw('Configure hold music in Smart Call Center Settings before using Hold')
+    result = set_participant_hold(client,conference,customer,hold,music.get("hold_music_url") if hold else None)
     return {"hold":bool(result.hold)}
