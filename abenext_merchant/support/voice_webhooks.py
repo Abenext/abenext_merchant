@@ -57,6 +57,12 @@ def incoming():
         return xml_response(response)
     from abenext_merchant.support.voice_queue import incoming_policy
     decision = incoming_policy(provider,cfg,number)
+    if decision["action"] == "Ring" and cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True:
+        from abenext_merchant.support.voice_queue_state import enqueue
+        from abenext_merchant.support.voice_conference_dial import customer_wait_twiml
+        root = form.get("CallSid")
+        enqueue(provider,cfg,root,number)
+        return xml_response(customer_wait_twiml(root,cfg))
     if decision["action"] == "Ring":
         dial = response.dial(action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.incoming_result",method="POST",timeout=operational_settings()["ring_timeout_seconds"],
                              time_limit=operational_settings()["max_call_seconds"])
