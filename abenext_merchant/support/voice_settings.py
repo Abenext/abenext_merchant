@@ -22,6 +22,10 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"recording_enabled","label":"Enable Call Recording","fieldtype":"Check","default":"0"},
+        {"fieldname":"record_incoming","label":"Record Incoming Calls","fieldtype":"Check","default":"1"},
+        {"fieldname":"record_outgoing","label":"Record Outgoing Calls","fieldtype":"Check","default":"1"},
+        {"fieldname":"recording_consent_announcement","label":"Recording Consent Announcement","fieldtype":"Small Text","default":"To agree to call recording, press one. To continue without recording, press two."},
         {"fieldname":"auto_register_calling","label":"Automatically Register Calling","fieldtype":"Check","default":"0"},
         {"fieldname":"ringtone_file","label":"Incoming Ringtone MP3 (Public Audio)","fieldtype":"Attach"},
         {"fieldname":"ringtone_enabled","label":"Enable Incoming Ringtone","fieldtype":"Check","default":"1"},
@@ -67,6 +71,10 @@ def operational_settings():
                 if exists:
                     from frappe.utils import get_url
                     result[kind+"_music_url"] = get_url().rstrip("/") + quote(path,safe="/")
+    result["recording_enabled"]=bool(doc.get("recording_enabled")) if doc else False
+    result["record_incoming"]=bool(doc.get("record_incoming")) if doc else True
+    result["record_outgoing"]=bool(doc.get("record_outgoing")) if doc else True
+    result["recording_consent_announcement"]=(doc.get("recording_consent_announcement") if doc else None) or "To agree to call recording, press one. To continue without recording, press two."
     result["auto_register_calling"]=bool(doc.get("auto_register_calling")) if doc else False
     result["ringtone_url"]=None
     path=doc.get("ringtone_file") if doc else None
@@ -109,6 +117,7 @@ def organize_fields(fields):
         ("routing","Agent & Routing",["routing_mode"]),
         ("music","Hold & Transfer",["music_volume","hold_music_enabled","hold_music_url","hold_music_file","transfer_music_enabled","transfer_music_url","transfer_music_file"]),
         ("queue","Queue Management",["queue_enabled","queue_wait_seconds","all_agents_busy_action","queue_timeout_action","queue_timeout_announcement","queue_music_enabled","queue_music_url","queue_music_file"]),
+        ("recording","Call Recording",["recording_enabled","record_incoming","record_outgoing","recording_consent_announcement"]),
         ("voicemail","Voicemail",["voicemail_enabled","voicemail_max_seconds","voicemail_consent_announcement"]),
         ("followup","Follow Up & Notifications",["auto_voicemail_task","auto_missed_call_task","auto_unreviewed_task","review_timeout_minutes","follow_up_default_agent","follow_up_priority","follow_up_due_days","follow_up_reminders_enabled"])
     ]
