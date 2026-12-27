@@ -2,7 +2,7 @@ import frappe
 from abenext_merchant.support.voice_access import agent_access
 from abenext_merchant.support.voice_conference import sid
 
-DOCTYPE="AriPay Pending Merchant Identification"
+DOCTYPE="Abenext Pending Merchant Identification"
 
 def install_schema():
     if frappe.session.user!="Administrator":

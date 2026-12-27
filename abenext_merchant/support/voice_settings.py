@@ -1,7 +1,7 @@
 """Operational settings only; credentials and live activation remain private."""
 import frappe
 
-DOCTYPE = "Smart Call Center Settings"
+DOCTYPE = "Abenext Call Center Settings"
 LIMITS = {
     "queue_wait_seconds": (120,15,300),
     "ring_timeout_seconds": (25,5,60),
@@ -33,7 +33,7 @@ def schema():
         {"fieldname":"auto_register_calling","label":"Automatically Register Calling","fieldtype":"Check","default":"0"},
         {"fieldname":"ringtone_file","label":"Incoming Ringtone MP3 (Public Audio)","fieldtype":"Attach"},
         {"fieldname":"ringtone_enabled","label":"Enable Incoming Ringtone","fieldtype":"Check","default":"1"},
-        {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abipay Dialer","reqd":1},
+        {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abenext Dialer","reqd":1},
         {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
         {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
         {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
@@ -55,7 +55,7 @@ def schema():
 
 def operational_settings():
     doc = frappe.get_single(DOCTYPE) if frappe.db.exists("DocType",DOCTYPE) else None
-    result = {"dialer_name":str((doc.get("dialer_name") if doc else None) or "Abipay Dialer").strip()[:80] or "Abipay Dialer"}
+    result = {"dialer_name":str((doc.get("dialer_name") if doc else None) or "Abenext Dialer").strip()[:80] or "Abenext Dialer"}
     for key,(default,low,high) in LIMITS.items():
         value = doc.get(key) if doc else None
         result[key] = default if value is None else max(low,min(int(value),high))

@@ -307,7 +307,7 @@
       popup.show();
       let notice;
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
-        try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abipay Dialer",{body:"Open AriPay to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
+        try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abenext Dialer",{body:"Open Abenext to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
       }
       dismissIncoming=()=>{
         if(call!==incoming)return;
@@ -442,7 +442,7 @@
   }
   function open(merchant, silent=false) {
     if (!dialog) dialog = new frappe.ui.Dialog({
-      title: __("Abipay Dialer"),
+      title: __("Abenext Dialer"),
       size: "small",
       fields: [
         {fieldname:"call_header",fieldtype:"HTML"},

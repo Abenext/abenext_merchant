@@ -5,7 +5,7 @@ from abenext_merchant.support.voice_crm import normalize_number
 from abenext_merchant.support.voice_numbers import verified_numbers
 from abenext_merchant.support.voice_settings import operational_settings
 
-DOCTYPE = "AriPay Voice Queue"
+DOCTYPE = "Abenext Voice Queue"
 
 def install_schema():
     if frappe.session.user != "Administrator":

@@ -15,7 +15,7 @@ def invitation():
         return {"status":"Ignored"}
     client = Client(provider["account_sid"],provider["auth_token"])
     call = client.calls(leg).fetch()
-    rows = frappe.db.sql("select name, assigned_agent, conference_sid, root_call_sid, business_number, status, expires_at from `tabAriPay Voice Queue` where invited_call_sid=%s for update",(leg,),as_dict=True)
+    rows = frappe.db.sql("select name, assigned_agent, conference_sid, root_call_sid, business_number, status, expires_at from `tabAbenext Voice Queue` where invited_call_sid=%s for update",(leg,),as_dict=True)
     if not rows or rows[0].status!="Inviting":
         return {"status":"Ignored"}
     row = rows[0]

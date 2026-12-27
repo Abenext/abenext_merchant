@@ -4,7 +4,7 @@ from abenext_merchant.support.voice_access import agent_access
 from abenext_merchant.support.voice_conference import set_participant_hold, sid
 from abenext_merchant.support.voice_conference_access import authorize
 
-DOCTYPE = "AriPay Voice Session"
+DOCTYPE = "Abenext Voice Session"
 
 def install_schema():
     if frappe.session.user != "Administrator":

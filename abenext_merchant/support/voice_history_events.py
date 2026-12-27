@@ -137,7 +137,7 @@ def reconcile_completed_queue():
                 if conference_ended(client,provider["account_sid"],session.root_call_sid,session.conference_sid):
                     # Recheck the exact row under a DB lock to avoid replacing
                     # a changed session. Leave history and queue rows intact.
-                    rows=frappe.db.sql("select status,root_call_sid,conference_sid from `tabAriPay Voice Session` where name=%s for update",(session.name,),as_dict=True)
+                    rows=frappe.db.sql("select status,root_call_sid,conference_sid from `tabAbenext Voice Session` where name=%s for update",(session.name,),as_dict=True)
                     if rows and rows[0].status=="active" and rows[0].root_call_sid==session.root_call_sid and rows[0].conference_sid==session.conference_sid:
                         frappe.db.set_value(SESSION,session.name,"status","completed")
                     frappe.db.commit()

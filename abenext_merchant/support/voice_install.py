@@ -4,6 +4,8 @@ def install():
     if frappe.session.user!="Administrator":
         frappe.throw("Administrator required",frappe.PermissionError)
     from abenext_merchant.support import voice_settings,voice_history,voice_session,voice_queue_state,voice_unmatched,voice_outgoing
+    from abenext_merchant.support.voice_branding import migrate
+    migrate()
     modules=(voice_settings,voice_history,voice_session,voice_queue_state,voice_unmatched,voice_outgoing)
     for module in modules:
         module.install_schema()

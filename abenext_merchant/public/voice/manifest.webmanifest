@@ -1,7 +1,7 @@
 {
   "id": "/aripay-call/",
-  "name": "Abipay Dialer",
-  "short_name": "Abipay Dialer",
+  "name": "Abenext Dialer",
+  "short_name": "Abenext Dialer",
   "start_url": "/aripay-call/",
   "scope": "/aripay-call/",
   "display": "standalone",

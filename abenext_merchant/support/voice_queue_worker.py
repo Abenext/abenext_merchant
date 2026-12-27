@@ -33,7 +33,7 @@ def dispatch_invitation(queue_name):
     if cfg.get("queue_dispatch_enabled") is not True:
         return {"status":"Disabled"}
     with frappe.cache().lock("aripay-voice-queue-dispatch",timeout=120,blocking_timeout=1):
-        rows = frappe.db.sql("select name, root_call_sid, business_number, expires_at, conference_sid, status from `tabAriPay Voice Queue` where name=%s for update",(queue_name,),as_dict=True)
+        rows = frappe.db.sql("select name, root_call_sid, business_number, expires_at, conference_sid, status from `tabAbenext Voice Queue` where name=%s for update",(queue_name,),as_dict=True)
         if not rows or rows[0].status!="Waiting":
             return {"status":"Skipped"}
         row = rows[0]

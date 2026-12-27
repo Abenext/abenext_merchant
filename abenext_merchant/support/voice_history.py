@@ -2,7 +2,7 @@
 import re
 import frappe
 
-DOCTYPE = "AriPay Voice Call"
+DOCTYPE = "Abenext Voice Call"
 
 def schema():
     return [

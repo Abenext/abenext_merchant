@@ -13,7 +13,7 @@ from abenext_merchant.support.voice_outgoing_policy import (
     TERMINAL, customer_matches, agent_matches, conference_matches, consent_decision,
 )
 
-DOCTYPE = "AriPay Outgoing Conference"
+DOCTYPE = "Abenext Outgoing Conference"
 
 
 def install_schema():

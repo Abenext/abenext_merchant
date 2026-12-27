@@ -11,14 +11,14 @@ def run_pending():
         return
     opts=operational_settings()
     if not opts.get("auto_unreviewed_task") or not all(frappe.db.exists("DocType", name) for name in
-        (DOCTYPE, "Merchant Follow Up Task", "AriPay Pending Merchant Identification")):
+        (DOCTYPE, "Merchant Follow Up Task", "Abenext Pending Merchant Identification")):
         return
     cutoff=frappe.utils.add_to_date(frappe.utils.now_datetime(),minutes=-opts["review_timeout_minutes"])
-    rows=frappe.db.sql("""select c.name from `tabAriPay Voice Call` c
+    rows=frappe.db.sql("""select c.name from `tabAbenext Voice Call` c
         where c.call_status=%s and c.review_status=%s and c.started_at<=%s
         and not exists (select 1 from `tabMerchant Follow Up Task` t
             where t.task_name=concat(%s,c.call_sid))
-        and not exists (select 1 from `tabAriPay Pending Merchant Identification` p where p.call_sid=c.call_sid)
+        and not exists (select 1 from `tabAbenext Pending Merchant Identification` p where p.call_sid=c.call_sid)
         order by c.started_at asc,c.name asc limit 100""",("completed","Pending",cutoff,"Call follow-up "),as_dict=True)
     for item in rows:
         try:

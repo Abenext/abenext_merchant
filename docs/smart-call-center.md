@@ -1,4 +1,4 @@
-# AriPay Smart Call Center
+# Abenext Smart Call Center
 
 ## Phase 1: secure voice foundation
 Reuse the private Twilio provider configuration. Add separate API key credentials and TwiML application SID, never commit secrets. Issue short-lived Voice SDK tokens only to authenticated, enabled, explicitly assigned agents. Validate Twilio signatures against the configured public HTTPS URL and original form parameters. Reject unauthorized destinations and caller IDs; start with explicit test destinations. No SMS or porting changes.
@@ -14,3 +14,6 @@ Add global dialer, incoming popup, merchant call history, notes and Create Task 
 
 ## Release gates
 Unit tests for authorization, signature validation, number normalization, routing and callback idempotency; staging tests for simultaneous calls, hold, transfer, recording and task creation. No live enablement until credentials, public webhook and routing are verified. This document is a plan, not an implemented calling service.
+
+## Branding migration
+On a backed-up isolated staging site, stop voice traffic and workers before running `bench --site SITE execute abenext_merchant.support.voice_install.install`. This renames existing custom voice DocTypes in place, refuses duplicate old/new schemas, and updates legacy default dialer names. Keep existing PWA routes and provider/cache identifiers for compatibility. Validate record counts, links, settings and live test calls before enabling production.
