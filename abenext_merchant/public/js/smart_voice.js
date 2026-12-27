@@ -108,10 +108,14 @@
     device = new window.Twilio.Device(data.token);
     if(device.audio?.incoming)device.audio.incoming(false);
     let ring;
-    function stopRing(){if(ring){clearInterval(ring.timer);ring.context.close().catch(()=>{});ring=null;}}
+    function stopRing(){if(ring){clearInterval(ring.timer);if(ring.audio){ring.audio.pause();ring.audio.src="";}if(ring.context)ring.context.close().catch(()=>{});ring=null;}}
     function startRing(){
       stopRing();
       if(!branding.ringtone_enabled||!branding.ringtone_volume)return;
+      if(branding.ringtone_url){
+        const audio=new Audio(branding.ringtone_url);audio.loop=true;audio.volume=branding.ringtone_volume/100;
+        ring={audio};audio.play().catch(()=>{});return;
+      }
       const AudioContext=window.AudioContext||window.webkitAudioContext;
       if(!AudioContext)return;
       try{
@@ -204,6 +208,21 @@
     }
     $("<small>").addClass("text-muted").text("During a connected call, keypad sends DTMF tones for phone menus.").appendTo(root);
   }
+  async function audioDevices(){
+    if(!device?.audio)return frappe.msgprint("Enable calling first.");
+    const audio=device.audio;
+    const inputs=Array.from(audio.availableInputDevices.values());
+    const outputs=Array.from(audio.availableOutputDevices.values());
+    const fields=[{fieldname:"mic",label:"Microphone",fieldtype:"Select",options:inputs.map(d=>({value:d.deviceId,label:d.label||"Microphone"}))}];
+    if(audio.isOutputSelectionSupported)fields.push({fieldname:"speaker",label:"Speaker",fieldtype:"Select",options:outputs.map(d=>({value:d.deviceId,label:d.label||"Speaker"}))});
+    const panel=new frappe.ui.Dialog({title:"Audio Devices",fields,primary_action_label:"Apply",primary_action:async values=>{
+      try{
+        if(values.mic)await audio.setInputDevice(values.mic);
+        if(values.speaker&&audio.isOutputSelectionSupported){await audio.speakerDevices.set(values.speaker);await audio.ringtoneDevices.set(values.speaker);}
+        panel.hide();frappe.show_alert("Audio devices updated");
+      }catch(e){frappe.msgprint("Audio device unavailable or permission denied.");}
+    }});panel.show();
+  }
   function open(merchant) {
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("Abipay Dialer"),
@@ -227,6 +246,7 @@
           const permission=await Notification.requestPermission();
           frappe.msgprint(permission==="granted"?"Call notifications enabled.":"Notification permission not granted.");
         }},
+        {fieldname:"audio_devices",label:__("Audio Devices"),fieldtype:"Button",click:audioDevices},
         {fieldname:"mute", label:__("Mute / Unmute"), fieldtype:"Button", click: () => { if (call) call.mute(!call.isMuted()); }},
         {fieldname:"hangup", label:__("End Call"), fieldtype:"Button", click: () => { if (call) call.disconnect(); }}
       ],
