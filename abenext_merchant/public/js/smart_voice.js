@@ -63,6 +63,29 @@
     dialog.set_value("caller_id", data.numbers[0]);
     status("Ready");
   }
+  async function conferenceControls() {
+    if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
+    const state=await rpc("voice_session.controls",{agent_call_sid:call.parameters.CallSid});
+    if (!state.available) return frappe.msgprint("Conference controls are not available for this call.");
+    const panel=new frappe.ui.Dialog({title:"Conference Controls",fields:[
+      {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
+        const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
+        state.held=result.hold;
+        panel.set_df_property("hold","label",state.held?"Resume Customer":"Hold Customer");
+      }},
+      {fieldtype:"Select",fieldname:"target",label:"Transfer Agent",options:["",...state.targets].join("\n")},
+      {fieldtype:"Select",fieldname:"mode",label:"Transfer Mode",options:"warm\nblind",default:"warm"},
+      {fieldtype:"Button",fieldname:"invite",label:"Invite Agent",click:async()=>{
+        const target=panel.get_value("target");
+        if(!target)return frappe.msgprint("Select an agent.");
+        await rpc("voice_transfer_state.invite",{root_call_sid:state.root_call_sid,target_user:target,mode:panel.get_value("mode")});
+        frappe.show_alert("Invitation sent. Complete transfer after target joins.");
+      }},
+      {fieldtype:"Button",fieldname:"complete",label:"Complete Transfer",click:async()=>{
+        await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});panel.hide();
+      }}
+    ]});panel.show();
+  }
   function open(merchant) {
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("AriPay Smart Connect"),
@@ -73,6 +96,7 @@
         {fieldname:"enable", label:__("Enable Calling"), fieldtype:"Button", click: async () => {
           try { await enable(); } catch (_) { frappe.msgprint(__("Voice setup or permission unavailable.")); }
         }},
+        {fieldname:"conference",label:__("Hold / Transfer"),fieldtype:"Button",click:async()=>{try{await conferenceControls();}catch(e){frappe.msgprint("Conference action unavailable.");}}},
         {fieldname:"mute", label:__("Mute / Unmute"), fieldtype:"Button", click: () => { if (call) call.mute(!call.isMuted()); }},
         {fieldname:"hangup", label:__("End Call"), fieldtype:"Button", click: () => { if (call) call.disconnect(); }}
       ],
