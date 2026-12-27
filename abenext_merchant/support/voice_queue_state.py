@@ -17,7 +17,7 @@ def install_schema():
         {"fieldname":"business_number","label":"Business Number","fieldtype":"Data","reqd":1},
         {"fieldname":"queued_at","label":"Queued At","fieldtype":"Datetime","reqd":1},
         {"fieldname":"expires_at","label":"Expires At","fieldtype":"Datetime","reqd":1},
-        {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Waiting\nInviting\nConnected\nExpired\nCancelled","reqd":1},
+        {"fieldname":"status","label":"Status","fieldtype":"Select","options":"Waiting\nInviting\nConnected\nCompleted\nExpired\nCancelled","reqd":1},
         {"fieldname":"assigned_agent","label":"Assigned Agent","fieldtype":"Link","options":"User"},
         {"fieldname":"conference_sid","label":"Conference SID","fieldtype":"Data"},
         {"fieldname":"invited_call_sid","label":"Invited Call SID","fieldtype":"Data","unique":1},
