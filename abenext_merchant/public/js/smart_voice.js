@@ -86,11 +86,33 @@
       }}
     ]});panel.show();
   }
+  function renderKeypad() {
+    const root=dialog.fields_dict.keypad.$wrapper;
+    root.empty();
+    const grid=$("<div>").css({display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:"8px"}).appendTo(root);
+    for(const [digit,letters] of [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]]){
+      const button=$("<button>").attr({type:"button","aria-label":"Key "+digit}).addClass("btn btn-default").css({minHeight:"48px",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}).appendTo(grid);
+      $("<strong>").css("fontSize","20px").text(digit).appendTo(button);
+      $("<small>").addClass("text-muted").text(letters).appendTo(button);
+      button.on("click",()=>{
+        if(call){
+          if(call.status()!=="open")return;
+          try{call.sendDigits(digit);}catch(e){frappe.msgprint("Unable to send keypad tone.");}
+        }else dialog.set_value("destination",(dialog.get_value("destination")||"")+digit);
+      });
+    }
+    const actions=$("<div>").addClass("mt-2").css({display:"flex",gap:"8px"}).appendTo(root);
+    for(const [label,fn] of [["+",v=>v.startsWith("+")?v:"+"+v],["Backspace",v=>v.slice(0,-1)],["Clear",()=> ""]]){
+      $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(label).appendTo(actions).on("click",()=>{if(!call)dialog.set_value("destination",fn(dialog.get_value("destination")||""));});
+    }
+    $("<small>").addClass("text-muted").text("During a connected call, keypad sends DTMF tones for phone menus.").appendTo(root);
+  }
   function open(merchant) {
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("AriPay Smart Connect"),
       fields: [
         {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data"},
+        {fieldname:"keypad",fieldtype:"HTML"},
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
         {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1},
         {fieldname:"enable", label:__("Enable Calling"), fieldtype:"Button", click: async () => {
@@ -107,6 +129,7 @@
         catch (_) { status("Call failed"); }
       }
     });
+    renderKeypad();
     dialog.show();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
       dialog.set_value("destination", data.cell || data.business || "");
