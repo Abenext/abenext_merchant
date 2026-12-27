@@ -5,16 +5,82 @@
   // Unique per SDK instance/page, not shared by tabs or devices.
   let deviceId, reservation, busyElsewhere = false, dismissIncoming;
   let presenceChain = Promise.resolve();
+  let reconnectTimer, reconnectAttempt=0, reconnectingDevice=false, tokenRefresh;
+  let recoveryPending=false;
+  const retryDelays=[1000,2000,4000,8000,15000,30000];
+  function clearReconnect(){clearTimeout(reconnectTimer);reconnectTimer=null;}
+  async function refreshToken(target){
+    if(!tokenRefresh)tokenRefresh=(async()=>{
+      const data=await rpc("voice_access.get_access_token");
+      if(device!==target)throw new Error("Device replaced");
+      target.updateToken(data.token);
+      return data;
+    })().finally(()=>{tokenRefresh=null;});
+    return tokenRefresh;
+  }
+  function scheduleReconnect(immediate=false){
+    if(!device||registered||call||dialing||reconnectingDevice||reconnectTimer||navigator.onLine===false)return;
+    const target=device;
+    const delay=immediate?0:retryDelays[Math.min(reconnectAttempt++,retryDelays.length-1)];
+    reconnectTimer=setTimeout(async()=>{
+      reconnectTimer=null;
+      if(device!==target||registered||call||dialing||navigator.onLine===false)return;
+      reconnectingDevice=true;
+      status("Reconnecting calling");
+      try{
+        await refreshToken(target);
+        if(device!==target||call||dialing||navigator.onLine===false)return;
+        if(target.state==="unregistered")await target.register();
+        else if(target.state==="registered"){registered=true;reconnectAttempt=0;startPresence();status("Ready");}
+      }catch(_){status("Calling offline — retrying");}
+      finally{reconnectingDevice=false;if(!registered)scheduleReconnect();}
+    },delay);
+  }
+  async function recoverCall(){
+    const connection=call, token=reservation;
+    if(!connection||!token||recoveryPending||navigator.onLine===false)return;
+    if(connection.status()==="closed"){finishCall(connection);return;}
+    const sid=connection.parameters?.CallSid;
+    if(!sid)return;
+    recoveryPending=true;
+    try{
+      const result=await presenceRPC("recover",{reservation:token,agent_call_sid:sid});
+      if(call!==connection||reservation!==token)return;
+      if(result.state==="ended"){
+        // Provider is terminal. Close only this local SDK connection.
+        try{connection.disconnect();}finally{finishCall(connection);}
+      }else if(result.state==="busy_elsewhere"){
+        status("Call ownership uncertain — end call before retrying");
+      }
+    }catch(_){}
+    finally{recoveryPending=false;}
+  }
+  window.addEventListener("offline",()=>{
+    clearReconnect();
+    if(device){stopPresence();status(call?"Call network interrupted":"Calling offline");}
+  });
+  window.addEventListener("online",()=>{
+    if(call)recoverCall();
+    if(registered)refreshPresence();
+    else scheduleReconnect(true);
+  });
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden||!device)return;
+    if(call)recoverCall();
+    if(registered)refreshPresence();else scheduleReconnect(true);
+  });
   function presenceRPC(method, args) {
-    const request = presenceChain.then(() => rpc("voice_presence."+method, {device_id:deviceId,...args}));
+    const id=deviceId;
+    const request = presenceChain.then(() => rpc("voice_presence."+method, {device_id:id,...args}));
     presenceChain = request.catch(() => {});
     return request;
   }
   async function heartbeat(available) {
     const data = await presenceRPC("heartbeat", {available:available?"true":"false",reservation:reservation||""});
     busyElsewhere = data.busy_elsewhere;
+    if (call && reservation && !data.reservation_valid) recoverCall();
     if (registered && !dialing && busyElsewhere && dismissIncoming && !reservation) dismissIncoming();
-    if (registered && !call && !dialing && ["Ready","Idle","Busy on another device"].includes(currentStatus)) {
+    if (registered && !call && !dialing && ["Ready","Idle","Busy on another device","Calling offline","Calling offline — retrying","Reconnecting calling","Voice connection error","Authorization expired"].includes(currentStatus)) {
       status(busyElsewhere?"Busy on another device":"Ready");
     }
     return data;
@@ -32,7 +98,7 @@
     reservation = null;
     if (token) presenceRPC("release",{reservation:token}).catch(() => {});
   }
-  function refreshPresence() { if (registered) startPresence(); }
+  function refreshPresence() { if (registered && navigator.onLine!==false) startPresence(); }
   function stopPresence() {
     clearTimeout(presenceTimer);
     presenceGeneration++;
@@ -47,7 +113,8 @@
       try {
         const data = await heartbeat(true);
         seconds = Math.max(5, Math.min(60, Number(data.heartbeat_seconds) || 15));
-      } catch (_) {}
+      } catch (_) { if(!call&&!dialing&&registered)status("Calling offline — retrying"); }
+      if(call?.status()==="closed")finishCall(call);
       if (generation === presenceGeneration) presenceTimer = setTimeout(beat, seconds * 1000);
     };
     beat();
@@ -135,27 +202,36 @@
     connectedAt = null;
     clearInterval(callTimer);
     releaseCall();
-    status(busyElsewhere?"Busy on another device":"Idle");
-    refreshPresence();
+    status(!registered||navigator.onLine===false?"Calling offline":busyElsewhere?"Busy on another device":"Idle");
+    if(registered)refreshPresence();else scheduleReconnect();
   }
   function bindCall(connection) {
     call = connection;
     refreshPresence();
     status("Connecting");
-    connection.on("accept", () => {
-      if(call!==connection)return;
+    const accepted=()=>{
+      if(call!==connection||connectedAt)return;
       dismissIncoming=null;
       connectedAt=Date.now();clearInterval(callTimer);
       status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
+    };
+    connection.on("accept",accepted);
+    connection.on("reconnecting",()=>{if(call===connection)status("Reconnecting call");});
+    connection.on("reconnected",()=>{if(call===connection){status("Connected");refreshPresence();}});
+    connection.on("error",()=>{
+      if(call!==connection)return;
+      if(connection.status()==="closed")finishCall(connection);
+      else {status("Call connection uncertain");recoverCall();}
     });
-    for (const event of ["disconnect", "cancel", "reject", "error"]) {
+    for (const event of ["disconnect", "cancel", "reject"]) {
       connection.on(event, () => finishCall(connection));
     }
+    if(connection.status()==="open")accepted();
   }
   let enabling;
   function enable(){if(!enabling)enabling=enableInternal().finally(()=>{enabling=null;});return enabling;}
   async function enableInternal() {
-    if (device) return;
+    if (device) {if(!registered)scheduleReconnect(true);return;}
     if (!window.Twilio || !window.Twilio.Device) throw new Error("Voice SDK not installed");
     if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia)throw new Error("Secure microphone access required");
     const stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -183,13 +259,21 @@
       }catch(e){}
     }
     device.on("destroyed",stopRing);
+    const target=device;
     device.on("tokenWillExpire", async () => {
-      try { device.updateToken((await rpc("voice_access.get_access_token")).token); }
-      catch (_) { device.unregister(); status("Authorization expired"); }
+      try { await refreshToken(target); }
+      catch (_) {
+        if(device!==target)return;
+        // Do not tear down an existing media call merely because refresh failed.
+        if(call){status("Call authorization refresh pending");return;}
+        registered=false;stopPresence();status("Authorization expired");
+        try{await target.unregister();}catch(_){}
+        scheduleReconnect();
+      }
     });
     device.on("incoming", incoming => {
       // ignore() is local; reject() would decline the shared identity's invitation.
-      if (call || dialing || busyElsewhere) { incoming.ignore(); return; }
+      if (!registered || call || dialing || busyElsewhere) { incoming.ignore(); return; }
       if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
       bindCall(incoming);
       startRing();
@@ -214,7 +298,7 @@
             else releaseCall();
             stopRing();popup.hide();notice?.close();
             frappe.msgprint(__("Unable to reserve this call."));
-          } finally {dialing=false;refreshPresence();}
+          } finally {dialing=false;if(registered)refreshPresence();else scheduleReconnect();}
         },
         secondary_action_label:__("Reject"),secondary_action:()=>{if(!dialing&&call===incoming){popup.hide();incoming.reject();}}});
       const root=popup.fields_dict.caller.$wrapper;
@@ -235,15 +319,31 @@
         else detail.text(result.matches.length?"Multiple matching merchants":"Unknown merchant");
       }).catch(()=>{});
     });
-    device.on("error", () => { if (!call && !dialing) stopPresence(); status("Voice connection error"); });
-    device.on("registered", () => { registered=true; startPresence(); });
-    device.on("unregistered", () => { registered=false; stopPresence(); });
-    device.on("destroyed", () => { registered=false; stopPresence(); });
-    try { await device.register(); }
-    catch (error) { device.destroy(); device = null; throw error; }
+    device.on("error", () => {
+      if(device!==target)return;
+      if(call){status("Call connection uncertain");recoverCall();return;}
+      if(target.state!=="registered"){registered=false;stopPresence();scheduleReconnect();}
+      status("Voice connection error");
+    });
+    device.on("registered", () => {
+      if(device!==target)return;
+      registered=true;reconnectAttempt=0;clearReconnect();refreshPresence();
+      if(!call&&!dialing)status("Ready");
+    });
+    device.on("unregistered", () => {
+      if(device!==target)return;
+      registered=false;stopPresence();
+      if(!call&&!dialing){status("Calling offline");scheduleReconnect();}
+    });
+    device.on("destroyed", () => {
+      if(device!==target)return;
+      registered=false;clearReconnect();stopPresence();device=null;
+    });
     dialog.set_df_property("caller_id", "options", data.numbers.join("\n"));
     dialog.set_value("caller_id", data.numbers[0]);
-    status("Ready");
+    try { await device.register(); }
+    catch (error) { registered=false;scheduleReconnect();throw error; }
+    if(registered&&!call)status("Ready");
   }
   async function conferenceControls() {
     if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
@@ -355,7 +455,7 @@
           if (connection.status()==="closed") throw new Error("Call closed");
           bindCall(connection);
         } catch (_) { releaseCall();status("Call failed"); }
-        finally { dialing=false; refreshPresence(); }
+        finally { dialing=false; if(registered)refreshPresence();else scheduleReconnect(); }
       }
     });
     if(!silent)dialog.show();

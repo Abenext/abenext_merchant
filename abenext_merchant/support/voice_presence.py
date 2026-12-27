@@ -139,3 +139,36 @@ def snapshot(candidates, provider):
             count = 1
         counts[user] = count
     return online, counts
+
+
+@frappe.whitelist(methods=["POST"])
+def recover(device_id, reservation, agent_call_sid):
+    """Only the reservation owner may reconcile their verified provider leg."""
+    from abenext_merchant.support.voice_provider_busy import make_client
+    from abenext_merchant.support.voice_recovery import leg_state
+    from abenext_merchant.support.voice_conference import sid
+    provider, _, _, _ = agent_access()
+    device_id, reservation = identifier(device_id), identifier(reservation)
+    try:
+        leg = sid(agent_call_sid, "CA")
+    except ValueError:
+        return {"state": "unknown"}
+    user = frappe.session.user
+    with lock(user):
+        now = time.time()
+        state = load(user, now)
+        owner = state["owner"]
+        if owner and (owner["device"], owner["token"]) != (device_id, reservation):
+            return {"state": "busy_elsewhere"}
+        if owner and owner["direction"] == "outgoing" and owner["root"] != leg:
+            return {"state": "unknown"}
+        if not owner:
+            # Expired lease: provider status is advisory only; never recreate it
+            # from an arbitrary browser-supplied SID.
+            return {"state": leg_state(make_client(provider), provider["account_sid"], "client:" + identity(user), leg)}
+        result = leg_state(make_client(provider), provider["account_sid"], "client:" + identity(user), leg)
+        if result == "ended" and owner["direction"] == "outgoing":
+            now = time.time()
+            save(user, state_ops.release(load(user, now), device_id, reservation, now), now)
+        # Incoming SID is browser supplied, so do not release its lease here.
+        return {"state": result}

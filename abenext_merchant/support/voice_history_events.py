@@ -120,6 +120,26 @@ def reconcile_completed_queue():
     from abenext_merchant.support.voice_queue_state import DOCTYPE as QUEUE
     if not frappe.db.exists("DocType",QUEUE) or not frappe.db.exists("DocType",DOCTYPE):
         return
+    # Keep workload reconciliation independent of recording/history completion.
+    # Only a verified terminal conference may clear a durable active session.
+    from abenext_merchant.support.voice_session import DOCTYPE as SESSION
+    from abenext_merchant.support.voice_provider_busy import make_client
+    from abenext_merchant.support.voice_recovery import conference_ended
+    if frappe.db.exists("DocType",SESSION):
+        client=make_client(provider)
+        for session in frappe.get_all(SESSION,filters={"status":"active"},
+            fields=["name","root_call_sid","conference_sid"],order_by="modified asc",limit_page_length=100):
+            try:
+                if conference_ended(client,provider["account_sid"],session.root_call_sid,session.conference_sid):
+                    # Recheck the exact row under a DB lock to avoid replacing
+                    # a changed session. Leave history and queue rows intact.
+                    rows=frappe.db.sql("select status,root_call_sid,conference_sid from `tabAriPay Voice Session` where name=%s for update",(session.name,),as_dict=True)
+                    if rows and rows[0].status=="active" and rows[0].root_call_sid==session.root_call_sid and rows[0].conference_sid==session.conference_sid:
+                        frappe.db.set_value(SESSION,session.name,"status","completed")
+                    frappe.db.commit()
+            except Exception:
+                frappe.db.rollback()
+                frappe.log_error(title="Voice session reconciliation failed")
     for row in frappe.get_all(QUEUE,filters={"status":"Connected"},fields=["name"],limit_page_length=100,order_by="queued_at asc"):
         try:
             capture_queue(row.name)
