@@ -5,7 +5,7 @@ from abenext_merchant.support.voice_conference import sid
 
 def create_for_call(root_call_sid,caller,agent,reason):
     root=sid(root_call_sid,"CA")
-    if reason not in ("Voicemail","Missed Call"):
+    if reason not in ("Voicemail","Missed Call","Unreviewed Call"):
         raise ValueError("Invalid follow-up reason")
     if not agent or not frappe.db.get_value("User",agent,"enabled"):
         return {"status":"Needs assignment"}
