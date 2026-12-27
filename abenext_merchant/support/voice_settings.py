@@ -11,6 +11,7 @@ LIMITS = {
     "music_volume": (60,0,100),
     "voicemail_max_seconds": (120,10,600),
     "follow_up_due_days": (1,0,30),
+    "review_timeout_minutes": (30,5,1440),
 }
 def install_schema():
     if frappe.session.user != "Administrator":
@@ -20,6 +21,7 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
         {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
         {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
         {"fieldname":"follow_up_priority","label":"Automatic Follow Up Priority","fieldtype":"Select","options":"Low\nMedium\nHigh","default":"Medium","reqd":1},
@@ -75,4 +77,5 @@ def operational_settings():
     priority = doc.get("follow_up_priority") if doc else None
     result["follow_up_priority"] = priority if priority in ("Low","Medium","High") else "Medium"
     result["follow_up_reminders_enabled"] = bool(doc.get("follow_up_reminders_enabled")) if doc else False
+    result["auto_unreviewed_task"] = bool(doc.get("auto_unreviewed_task")) if doc else False
     return result
