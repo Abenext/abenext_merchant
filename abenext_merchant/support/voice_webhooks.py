@@ -43,7 +43,7 @@ def outgoing():
         response.say("This call is not authorized.")
         response.hangup()
     else:
-        response.dial(destination, caller_id=selected, time_limit=operational_settings()["max_call_seconds"])
+        response.dial(destination, caller_id=selected, action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.outgoing_result",method="POST",time_limit=operational_settings()["max_call_seconds"])
     return xml_response(response)
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -83,8 +83,21 @@ def incoming_result():
     from twilio.twiml.voice_response import VoiceResponse
     from abenext_merchant.support.voice_conference import sid
     provider,cfg,form=request_data("incoming_result")
+    if form.get("DialCallSid"):
+        frappe.enqueue("abenext_merchant.support.voice_history_events.capture",root_call_sid=sid(form.get("CallSid"),"CA"),leg_sid=sid(form.get("DialCallSid"),"CA"),direction="Incoming",outcome=form.get("DialCallStatus"),enqueue_after_commit=True)
     if form.get("DialCallStatus") in ("busy","no-answer","failed","canceled"):
         frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=sid(form.get("CallSid"),"CA"),reason="Missed Call",enqueue_after_commit=True)
+    response=VoiceResponse()
+    response.hangup()
+    return xml_response(response)
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def outgoing_result():
+    from twilio.twiml.voice_response import VoiceResponse
+    from abenext_merchant.support.voice_conference import sid
+    provider,cfg,form=request_data("outgoing_result")
+    if form.get("DialCallSid"):
+        frappe.enqueue("abenext_merchant.support.voice_history_events.capture",root_call_sid=sid(form.get("CallSid"),"CA"),leg_sid=sid(form.get("DialCallSid"),"CA"),direction="Outgoing",outcome=form.get("DialCallStatus"),enqueue_after_commit=True)
     response=VoiceResponse()
     response.hangup()
     return xml_response(response)
