@@ -19,6 +19,10 @@ def install_schema():
         frappe.throw("Administrator required",frappe.PermissionError)
     if frappe.db.exists("DocType",DOCTYPE):
         return
+    frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"issingle":1,
+        "fields":schema(),"permissions":[{"role":"System Manager","read":1,"write":1}]}).insert()
+
+def schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
@@ -47,9 +51,7 @@ def install_schema():
         fields += [{"fieldname":kind+"_music_enabled","label":kind.title()+" Music Enabled","fieldtype":"Check","default":"1"},
                    {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"},
                    {"fieldname":kind+"_music_file","label":kind.title()+" MP3 (Public Audio)","fieldtype":"Attach"}]
-    fields = organize_fields(fields)
-    frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"issingle":1,
-        "fields":fields,"permissions":[{"role":"System Manager","read":1,"write":1}]}).insert()
+    return organize_fields(fields)
 
 def operational_settings():
     doc = frappe.get_single(DOCTYPE) if frappe.db.exists("DocType",DOCTYPE) else None
