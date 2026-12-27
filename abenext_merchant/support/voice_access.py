@@ -56,3 +56,13 @@ def get_access_token():
     encoded = token.to_jwt()
     return {"token": encoded.decode() if isinstance(encoded, bytes) else encoded,
             "numbers": numbers, "expires_in": 300}
+
+@frappe.whitelist()
+def available():
+    if frappe.session.user == "Guest":
+        return {"enabled": False}
+    try:
+        agent_access()
+    except frappe.PermissionError:
+        return {"enabled": False}
+    return {"enabled": True}
