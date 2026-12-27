@@ -20,18 +20,15 @@
     finally{opening=false;}
   }
   function mount(){
-    const nav=document.querySelector("header.navbar .navbar-collapse > ul.navbar-nav")||document.querySelector("header.navbar ul.navbar-nav:last-child");
-    if(!nav||document.getElementById("abenext-navbar-dialer"))return;
-    const li=document.createElement("li");
-    li.id="abenext-navbar-dialer";li.className="nav-item";
+    if(!document.body||document.getElementById("abenext-floating-dialer"))return;
     const button=document.createElement("button");
-    button.type="button";button.className="btn-reset nav-link text-muted";
+    button.id="abenext-floating-dialer";
+    button.type="button";button.className="btn btn-default";
+    button.style.cssText="position:fixed;bottom:calc(16px + env(safe-area-inset-bottom, 0px));right:calc(76px + env(safe-area-inset-right, 0px));width:48px;height:48px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:1040;background:var(--card-bg, var(--fg-color));color:var(--text-color);border:1px solid var(--border-color);box-shadow:0 4px 16px rgba(0,0,0,.14);";
     button.title=__("Abenext Dialer");button.setAttribute("aria-label",__("Abenext Dialer"));
     button.innerHTML='<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.8 3.4a2 2 0 0 1-.5 2.1L8.1 10.5a16 16 0 0 0 5.4 5.4l1.3-1.3a2 2 0 0 1 2.1-.5l3.4.8a2 2 0 0 1 1.7 2z"/></svg>';
     button.addEventListener("click",()=>openDialer());
-    li.appendChild(button);
-    const anchor=nav.querySelector(".dropdown-notifications");
-    nav.insertBefore(li,anchor||nav.firstChild);
+    document.body.appendChild(button);
   }
   function launchRequested(){
     const url=new URL(window.location.href);
