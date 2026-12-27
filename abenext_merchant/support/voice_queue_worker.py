@@ -89,6 +89,7 @@ def run_pending():
         return
     if cfg.get("queue_dispatch_enabled") is not True or not frappe.db.exists("DocType",DOCTYPE):
         return
+    reconcile_pending()
     for decision in plan_pending():
         try:
             if decision["action"]=="Expire":
@@ -98,3 +99,41 @@ def run_pending():
         except Exception:
             frappe.db.rollback()
             frappe.log_error(title="Voice queue dispatch requires reconciliation")
+
+def reconcile_pending():
+    from twilio.rest import Client
+    from abenext_merchant.support.voice_access import identity
+    provider,cfg = settings()
+    client = Client(provider["account_sid"],provider["auth_token"])
+    rows = frappe.get_all(DOCTYPE,filters={"status":["in",["Waiting","Inviting"]]},
+        fields=["name","root_call_sid","conference_sid","status","invited_call_sid","assigned_agent"],limit_page_length=100)
+    for row in rows:
+        try:
+            with frappe.cache().lock("aripay-voice-queue-dispatch",timeout=120,blocking_timeout=1):
+                if frappe.db.get_value(DOCTYPE,row.name,"status")!=row.status:
+                    continue
+                root = client.calls(row.root_call_sid).fetch()
+                if root.account_sid!=provider["account_sid"]:
+                    continue
+                if root.status in ("completed","failed","busy","no-answer","canceled"):
+                    frappe.db.set_value(DOCTYPE,row.name,"status","Cancelled")
+                elif row.status=="Waiting" and not row.conference_sid:
+                    matches = client.conferences.list(friendly_name="aripay-"+row.root_call_sid,limit=5)
+                    for cf in matches:
+                        if cf.account_sid==provider["account_sid"] and cf.status in ("init","in-progress") and any(p.call_sid==row.root_call_sid for p in client.conferences(cf.sid).participants.list()):
+                            frappe.db.set_value(DOCTYPE,row.name,"conference_sid",cf.sid)
+                            break
+                elif row.status=="Inviting" and row.invited_call_sid:
+                    leg = client.calls(row.invited_call_sid).fetch()
+                    if leg.account_sid!=provider["account_sid"] or leg.to!="client:"+identity(row.assigned_agent):
+                        continue
+                    if leg.status in ("busy","failed","no-answer","canceled","completed"):
+                        frappe.db.set_value(DOCTYPE,row.name,{"status":"Waiting","assigned_agent":None,"invited_call_sid":None})
+                    elif leg.status=="in-progress" and row.conference_sid:
+                        members = client.conferences(row.conference_sid).participants.list()
+                        if any(p.call_sid==leg.sid and p.status=="connected" for p in members) and any(p.call_sid==row.root_call_sid for p in members):
+                            frappe.db.set_value(DOCTYPE,row.name,"status","Connected")
+                frappe.db.commit()
+        except Exception:
+            frappe.db.rollback()
+            frappe.log_error(title="Voice queue reconciliation failed")
