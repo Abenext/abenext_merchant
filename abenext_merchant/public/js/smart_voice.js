@@ -26,7 +26,33 @@
     const result = await frappe.call({method: api + method, args, type: "POST"});
     return result.message;
   }
-  let callTimer, connectedAt, currentStatus="Idle";
+  let callTimer, connectedAt, currentStatus="Idle", callerInfo, selectedMerchant, lookupGeneration=0, lookupTimer;
+  function lookupCaller(){
+    const generation=++lookupGeneration;
+    clearTimeout(lookupTimer);callerInfo=null;selectedMerchant=null;refreshHeader();
+    const number=dialog.get_value("destination");
+    if(!number)return;
+    lookupTimer=setTimeout(async()=>{
+      try{
+        const result=await rpc("voice_crm.identify_caller",{number});
+        if(generation!==lookupGeneration)return;
+        callerInfo=result;selectedMerchant=result.matches.length===1?result.matches[0]:null;refreshHeader();
+      }catch(e){}
+    },350);
+  }
+  function followUp(){
+    if(!selectedMerchant)return;
+    const merchant=selectedMerchant.master_data;
+    const task=new frappe.ui.Dialog({title:"Create Merchant Follow Up Task",fields:[
+      {fieldname:"subject",label:"Subject",fieldtype:"Data",reqd:1,default:"Call follow-up"},
+      {fieldname:"description",label:"Description",fieldtype:"Small Text"},
+      {fieldname:"due_date",label:"Due Date",fieldtype:"Date"}],
+      primary_action_label:"Create Task",primary_action:async values=>{
+        task.disable_primary_action();
+        try{const result=await rpc("voice_crm.create_follow_up",{master_data:merchant,...values});task.hide();frappe.set_route("Form","Merchant Follow Up Task",result.name);}
+        finally{task.enable_primary_action();}
+      }});task.show();
+  }
   function refreshHeader(){
     if(!dialog)return;
     const root=dialog.fields_dict.call_header.$wrapper;
@@ -38,6 +64,22 @@
     $("<div>").css({width:"68px",height:"68px",borderRadius:"50%",background:"var(--control-bg)",display:"grid",placeItems:"center",margin:"0 auto 12px",fontSize:"26px"}).text("☎").appendTo(header);
     $("<div>").css({fontSize:"22px",fontWeight:600}).text(number||"Smart Calling").appendTo(header);
     $("<div>").addClass("text-muted").text(currentStatus+(connectedAt?" · "+duration:"")).appendTo(header);
+    if(callerInfo){
+      $("<div>").addClass("text-muted").text("Agent: "+(callerInfo.agent_name||callerInfo.agent)).appendTo(header);
+      if(callerInfo.matches.length>1){
+        const select=$("<select>").addClass("form-control mt-2").appendTo(header);
+        $("<option>").val("").text("Select matching merchant").appendTo(select);
+        for(const m of callerInfo.matches)$("<option>").val(m.master_data).text(m.merchant+" · "+m.mid).appendTo(select);
+        select.val(selectedMerchant?.master_data||"").on("change",()=>{selectedMerchant=callerInfo.matches.find(m=>m.master_data===select.val());refreshHeader();});
+      }
+      if(selectedMerchant){
+        $("<strong>").text(selectedMerchant.merchant||selectedMerchant.master_data).appendTo(header);
+        $("<div>").text("MID: "+(selectedMerchant.mid||"—")).appendTo(header);
+        $("<div>").addClass("text-muted").text("Cell: "+(selectedMerchant.cell||"—")+" | Business: "+(selectedMerchant.business||"—")).appendTo(header);
+        $("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2 mr-2").text("View Merchant").appendTo(header).on("click",()=>frappe.set_route("Form","Master Data",selectedMerchant.master_data));
+        $("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text("Create Follow Up Task").appendTo(header).on("click",followUp);
+      }else if(!callerInfo.matches.length)$("<div>").addClass("text-muted").text("Unknown merchant").appendTo(header);
+    }
   }
   function status(message) {
     currentStatus=message;
@@ -130,7 +172,7 @@
       title: __("AriPay Smart Connect"),
       fields: [
         {fieldname:"call_header",fieldtype:"HTML"},
-        {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data",onchange:refreshHeader},
+        {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data",onchange:lookupCaller},
         {fieldname:"keypad",label:__("Keypad"),fieldtype:"Button",click:()=>{
           const pad=new frappe.ui.Dialog({title:__("Keypad"),fields:[{fieldname:"keys",fieldtype:"HTML"}]});
           renderKeypad(pad.fields_dict.keys.$wrapper);
