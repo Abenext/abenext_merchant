@@ -8,7 +8,7 @@
     button=document.createElement("button");
     button.id="abenext-floating-whatsapp";button.type="button";button.className="btn";
     button.title=__("WhatsApp Inbox");button.setAttribute("aria-label",__("WhatsApp Inbox"));
-    button.style.cssText="position:fixed;bottom:calc(16px + env(safe-area-inset-bottom, 0px));right:calc(132px + env(safe-area-inset-right, 0px));width:48px;height:48px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;background:#128C7E;color:#fff;border:1px solid transparent;box-shadow:0 4px 16px rgba(0,0,0,.14);z-index:1040";
+    button.style.cssText="position:fixed;bottom:calc(76px + env(safe-area-inset-bottom, 0px));right:calc(132px + env(safe-area-inset-right, 0px));width:48px;height:48px;border-radius:50%;padding:0;display:flex;align-items:center;justify-content:center;background:#128C7E;color:#fff;border:1px solid transparent;box-shadow:0 4px 16px rgba(0,0,0,.14);z-index:1045";
     button.innerHTML='<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.7a8.5 8.5 0 0 1-12.7 7.4L3 20.5l1.4-4.7A8.5 8.5 0 1 1 20.5 11.7Z"/><path d="M8 8c0 4 4 8 8 8l1-2-3-1-1 1c-2-1-3-2-4-4l1-1-1-2Z"/></svg>';
     badge=document.createElement("span");badge.hidden=true;badge.style.cssText="position:absolute;top:-4px;right:-4px;background:#c62828;color:white;border-radius:12px;min-width:19px;padding:2px 4px;font-size:11px;font-weight:600";
     button.appendChild(badge);button.addEventListener("click",()=>open());document.body.appendChild(button);
