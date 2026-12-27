@@ -59,4 +59,11 @@ def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, 
     conference = client.conferences(cf).fetch()
     if conference.account_sid != provider["account_sid"] or conference.friendly_name != "aripay-"+root:
         raise ValueError("Conference mismatch")
-    return invite_agent(client,cf,business_number,identity(user))
+    from abenext_merchant.support.voice_settings import operational_settings
+    callback = audio_url(cfg.get("public_base_url","").rstrip("/")+"/api/method/abenext_merchant.support.voice_queue_events.invitation")
+    return client.conferences(cf).participants.create(
+        from_=business_number,to="client:"+identity(user),beep="false",
+        start_conference_on_enter=True,end_conference_on_exit=False,
+        timeout=operational_settings()["ring_timeout_seconds"],
+        status_callback=callback,status_callback_method="POST",
+        status_callback_event=["answered","completed"])
