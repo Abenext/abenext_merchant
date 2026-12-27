@@ -23,6 +23,7 @@ def install_schema():
         {"fieldname":"invited_call_sid","label":"Invited Call SID","fieldtype":"Data","unique":1},
         {"fieldname":"voicemail_consent","label":"Voicemail Consent","fieldtype":"Check"},
         {"fieldname":"voicemail_recording_sid","label":"Voicemail Recording SID","fieldtype":"Data"},
+        {"fieldname":"voicemail_status","label":"Voicemail Status","fieldtype":"Select","options":"New\nListened\nResolved","default":"New"},
     ]
     frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"autoname":"field:root_call_sid","fields":fields,"permissions":[{"role":"System Manager","read":1,"report":1}]}).insert()
 
