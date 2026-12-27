@@ -1,0 +1,16 @@
+# AriPay Smart Call Center
+
+## Phase 1: secure voice foundation
+Reuse the private Twilio provider configuration. Add separate API key credentials and TwiML application SID, never commit secrets. Issue short-lived Voice SDK tokens only to authenticated, enabled, explicitly assigned agents. Validate Twilio signatures against the configured public HTTPS URL and original form parameters. Reject unauthorized destinations and caller IDs; start with explicit test destinations. No SMS or porting changes.
+
+## Merchant and agent routing
+Resolve normalized Cell Number and Business Phone Number from Master Data, with explicit selection for ambiguous matches. Verify actual fieldnames before implementation. Agents may have multiple assigned Twilio numbers; a number may be shared by multiple agents. Enforce assignments server-side. Support simultaneous independent sessions, merchant-assigned agent, round robin, ring-all and queue policies. Track availability and atomic call claims.
+
+## Conference controls
+Use isolated per-call conferences, authenticated participant controls, hold/resume, warm and blind transfer. Configure licensed corporate hold, transfer and queue audio; requested UI defaults are enabled for all three and 60% volume (actual audio level requires asset normalization). Recording requires applicable consent, restricted playback and retention policy. Validate recording callbacks and deduplicate provider events.
+
+## CRM integration
+Add global dialer, incoming popup, merchant call history, notes and Create Task using existing Merchant Task Management permissions and verified schema. Do not alter existing WhatsApp or task workflows. Record agent, merchant, direction, timestamps, duration and provider call identifiers.
+
+## Release gates
+Unit tests for authorization, signature validation, number normalization, routing and callback idempotency; staging tests for simultaneous calls, hold, transfer, recording and task creation. No live enablement until credentials, public webhook and routing are verified. This document is a plan, not an implemented calling service.
