@@ -7,6 +7,10 @@
     if(!document.querySelector('link[rel="manifest"]')){
       const manifest=document.createElement("link");manifest.rel="manifest";manifest.href="/api/method/abenext_merchant.support.voice_manifest.manifest";document.head.appendChild(manifest);
     }
+    if("serviceWorker" in navigator&&window.isSecureContext){
+      // Asset-scoped worker only; do not replace an existing ERP/HRMS root worker.
+      navigator.serviceWorker.register("/assets/abenext_merchant/voice/sw.js",{scope:"/assets/abenext_merchant/voice/"}).catch(()=>{});
+    }
     if(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone)return;
     const button=document.createElement("button");
     button.id="aripay-install-calling";button.type="button";button.className="btn btn-default btn-sm";
