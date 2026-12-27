@@ -1,0 +1,52 @@
+import frappe
+from abenext_merchant.support.voice_access import settings,identity
+from abenext_merchant.support.voice_crm import normalize_number
+from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_history import DOCTYPE
+from abenext_merchant.support.voice_numbers import verified_numbers
+
+def capture(root_call_sid,leg_sid,direction,outcome):
+    from twilio.rest import Client
+    provider,cfg=settings()
+    root=sid(root_call_sid,"CA")
+    client=Client(provider["account_sid"],provider["auth_token"])
+    call=client.calls(root).fetch()
+    leg=client.calls(sid(leg_sid,"CA")).fetch() if leg_sid else None
+    if call.account_sid!=provider["account_sid"] or (leg and (leg.account_sid!=provider["account_sid"] or leg.parent_call_sid!=root)):
+        return
+    if direction=="Incoming":
+        number=normalize_number(call.to)
+        customer=normalize_number(call.from_)
+        endpoint=leg.to if leg else ""
+    elif direction=="Outgoing" and leg:
+        number=normalize_number(leg.from_)
+        customer=normalize_number(leg.to)
+        endpoint=call.from_
+    else:
+        return
+    if number not in verified_numbers(provider,cfg):
+        return
+    users=[u for u,a in cfg.get("agents",{}).items() if a.get("enabled") is True and number in a.get("numbers",[]) and endpoint=="client:"+identity(u)]
+    if len(users)!=1:
+        return
+    user=users[0]
+    original=frappe.session.user
+    try:
+        frappe.set_user(user)
+        from abenext_merchant.support.voice_voicemail_management import merchant_matches
+        matches=merchant_matches(customer)
+    finally:
+        frappe.set_user(original)
+    with frappe.cache().lock("aripay-history-"+root,timeout=60,blocking_timeout=5):
+        if frappe.db.exists(DOCTYPE,root):
+            return
+        started=leg.start_time if leg else call.start_time
+        from frappe.utils import get_system_timezone
+        from zoneinfo import ZoneInfo
+        if started and started.tzinfo:
+            started=started.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
+        frappe.get_doc({"doctype":DOCTYPE,"call_sid":root,"agent":user,"direction":direction,
+            "master_data":matches[0].name if len(matches)==1 else None,"customer_number":customer,
+            "business_number":number,"call_status":outcome,"started_at":started or frappe.utils.now_datetime(),
+            "duration_seconds":int((leg.duration if leg else call.duration) or 0),"review_status":"Pending"}).insert(ignore_permissions=True)
+        frappe.db.commit()
