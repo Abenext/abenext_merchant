@@ -177,6 +177,16 @@
         state.held=result.hold;
         panel.set_df_property("hold","label",state.held?"Resume Customer":"Hold Customer");
       }},
+      {fieldtype:"Button",fieldname:"record_start",label:"Start Recording",click:()=>{
+        frappe.confirm("Do you consent to recording this call? Customer consent is also required.",async()=>{
+          try{await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});frappe.show_alert("Recording started");}
+          catch(e){frappe.msgprint("Recording unavailable or consent missing.");}
+        });
+      }},
+      {fieldtype:"Button",fieldname:"record_stop",label:"Stop Recording",click:async()=>{
+        try{await rpc("voice_recording_controls.stop",{root_call_sid:state.root_call_sid});frappe.show_alert("Recording stopped");}
+        catch(e){frappe.msgprint("Unable to stop recording.");}
+      }},
       {fieldtype:"Select",fieldname:"target",label:"Transfer Agent",options:["",...state.targets].join("\n")},
       {fieldtype:"Select",fieldname:"mode",label:"Transfer Mode",options:"warm\nblind",default:"warm"},
       {fieldtype:"Button",fieldname:"invite",label:"Invite Agent",click:async()=>{
