@@ -34,10 +34,7 @@ def finished():
     from twilio.twiml.voice_response import VoiceResponse
     provider,cfg,form = request_data("finished",module="voice_voicemail")
     root = sid(form.get("CallSid"),"CA")
-    recording = sid(form.get("RecordingSid"),"RE")
-    if frappe.db.exists(DOCTYPE,{"root_call_sid":root,"voicemail_consent":1}):
-        frappe.db.set_value(DOCTYPE,root,"voicemail_recording_sid",recording)
-        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Voicemail",enqueue_after_commit=True)
+    # Recording availability is established only by the verified completion callback.
     response = VoiceResponse()
     response.hangup()
     return xml_response(response)
@@ -51,8 +48,13 @@ def recording_completed():
     if form.get("RecordingStatus")!="completed" or not frappe.db.exists(DOCTYPE,{"root_call_sid":root,"voicemail_consent":1}):
         return {"accepted":False}
     recording=Client(provider["account_sid"],provider["auth_token"]).recordings(rec).fetch()
-    if recording.account_sid!=provider["account_sid"] or recording.call_sid!=root:
+    if recording.account_sid!=provider["account_sid"] or recording.call_sid!=root or recording.status!="completed":
         frappe.throw("Recording mismatch",frappe.PermissionError)
-    frappe.db.set_value(DOCTYPE,root,"voicemail_recording_sid",rec)
-    frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Voicemail",enqueue_after_commit=True)
+    with frappe.cache().lock("aripay-voicemail-recording-"+root,timeout=60,blocking_timeout=5):
+        existing=frappe.db.get_value(DOCTYPE,root,"voicemail_recording_sid")
+        if existing and existing!=rec:
+            frappe.throw("Recording mismatch",frappe.PermissionError)
+        frappe.db.set_value(DOCTYPE,root,"voicemail_recording_sid",rec)
+        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Voicemail",enqueue_after_commit=True)
+        frappe.db.commit()
     return {"accepted":True}
