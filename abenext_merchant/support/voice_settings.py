@@ -23,6 +23,7 @@ def install_schema():
         {"fieldname":"auto_voicemail_task","label":"Auto Follow Up Task for Voicemail","fieldtype":"Check","default":"1"},
         {"fieldname":"auto_missed_call_task","label":"Auto Follow Up Task for Missed Call","fieldtype":"Check","default":"1"},
         {"fieldname":"follow_up_priority","label":"Automatic Follow Up Priority","fieldtype":"Select","options":"Low\nMedium\nHigh","default":"Medium","reqd":1},
+        {"fieldname":"follow_up_reminders_enabled","label":"Daily Follow Up Reminders","fieldtype":"Check","default":"0"},
         {"fieldname":"follow_up_default_agent","label":"Default Follow Up Agent","fieldtype":"Link","options":"User"},
         {"fieldname":"voicemail_enabled","label":"Enable Voicemail","fieldtype":"Check","default":"0"},
         {"fieldname":"voicemail_consent_announcement","label":"Voicemail Consent Announcement","fieldtype":"Small Text","default":"To consent to recording and leave a voicemail, press one. Otherwise hang up."},
@@ -73,4 +74,5 @@ def operational_settings():
     result["follow_up_default_agent"] = doc.get("follow_up_default_agent") if doc else None
     priority = doc.get("follow_up_priority") if doc else None
     result["follow_up_priority"] = priority if priority in ("Low","Medium","High") else "Medium"
+    result["follow_up_reminders_enabled"] = bool(doc.get("follow_up_reminders_enabled")) if doc else False
     return result
