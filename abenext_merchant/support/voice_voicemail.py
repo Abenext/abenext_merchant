@@ -25,7 +25,7 @@ def consent():
     frappe.db.set_value(DOCTYPE,root,"voicemail_consent",1)
     url = audio_url(cfg.get("public_base_url","").rstrip("/")+"/api/method/abenext_merchant.support.voice_voicemail.finished")
     response.say("Please leave your message after the tone.")
-    response.record(action=url,method="POST",max_length=operational_settings()["voicemail_max_seconds"],play_beep=True)
+    response.record(action=url,method="POST",max_length=operational_settings()["voicemail_max_seconds"],play_beep=True,recording_status_callback=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_voicemail.recording_completed",recording_status_callback_method="POST",recording_status_callback_event="completed")
     response.hangup()
     return xml_response(response)
 
@@ -41,3 +41,18 @@ def finished():
     response = VoiceResponse()
     response.hangup()
     return xml_response(response)
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def recording_completed():
+    from twilio.rest import Client
+    provider,cfg,form=request_data("recording_completed",module="voice_voicemail")
+    root=sid(form.get("CallSid"),"CA")
+    rec=sid(form.get("RecordingSid"),"RE")
+    if form.get("RecordingStatus")!="completed" or not frappe.db.exists(DOCTYPE,{"root_call_sid":root,"voicemail_consent":1}):
+        return {"accepted":False}
+    recording=Client(provider["account_sid"],provider["auth_token"]).recordings(rec).fetch()
+    if recording.account_sid!=provider["account_sid"] or recording.call_sid!=root:
+        frappe.throw("Recording mismatch",frappe.PermissionError)
+    frappe.db.set_value(DOCTYPE,root,"voicemail_recording_sid",rec)
+    frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=root,reason="Voicemail",enqueue_after_commit=True)
+    return {"accepted":True}
