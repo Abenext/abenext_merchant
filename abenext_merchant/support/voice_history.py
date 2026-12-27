@@ -38,8 +38,8 @@ def my_history(limit=50):
     if user == "Guest":
         frappe.throw("Login required", frappe.PermissionError)
     from abenext_merchant.support.voice_access import agent_access
-    agent_access()
-    rows = frappe.get_all(DOCTYPE, filters={"agent":user}, fields=[
+    _,_,_,numbers=agent_access()
+    rows = frappe.get_all(DOCTYPE, filters={"agent":user,"business_number":["in",numbers]}, fields=[
         "call_sid","master_data","direction","customer_number","business_number",
         "call_status","started_at","duration_seconds","recording_status","review_status","reviewed_at"],
         order_by="started_at desc", limit_page_length=max(1,min(int(limit),100)))
