@@ -1,7 +1,18 @@
 /* Opt-in dialer foundation. Requires locally bundled official Twilio Voice SDK. */
 (() => {
   "use strict";
-  let device, call, dialog;
+  let device, call, dialog, presenceTimer;
+  function stopPresence() {
+    clearInterval(presenceTimer);
+    presenceTimer = null;
+    rpc('voice_presence.heartbeat', {available:'false'}).catch(() => {});
+  }
+  function startPresence() {
+    clearInterval(presenceTimer);
+    const beat = () => rpc('voice_presence.heartbeat', {available:'true'}).catch(() => {});
+    beat();
+    presenceTimer = setInterval(beat, 15000);
+  }
   const api = "abenext_merchant.support.";
   async function rpc(method, args = {}) {
     const result = await frappe.call({method: api + method, args, type: "POST"});
@@ -34,7 +45,10 @@
       dialog.show();
       frappe.confirm(__("Accept incoming call?"), () => incoming.accept(), () => incoming.reject());
     });
-    device.on("error", () => status("Voice connection error"));
+    device.on("error", () => { stopPresence(); status("Voice connection error"); });
+    device.on("registered", startPresence);
+    device.on("unregistered", stopPresence);
+    device.on("destroyed", stopPresence);
     try { await device.register(); }
     catch (error) { device.destroy(); device = null; throw error; }
     dialog.set_df_property("caller_id", "options", data.numbers.join("\n"));
