@@ -1,0 +1,38 @@
+"""Operational settings only; credentials and live activation remain private."""
+import frappe
+
+DOCTYPE = "Smart Call Center Settings"
+LIMITS = {
+    "queue_wait_seconds": (120,15,300),
+    "ring_timeout_seconds": (25,5,60),
+    "max_call_seconds": (600,60,14400),
+    "heartbeat_seconds": (15,5,60),
+    "presence_expiry_seconds": (45,15,180),
+    "music_volume": (60,0,100),
+}
+def install_schema():
+    if frappe.session.user != "Administrator":
+        frappe.throw("Administrator required",frappe.PermissionError)
+    if frappe.db.exists("DocType",DOCTYPE):
+        return
+    fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
+    fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
+    for kind in ("hold","transfer","queue"):
+        fields += [{"fieldname":kind+"_music_enabled","label":kind.title()+" Music Enabled","fieldtype":"Check","default":"1"},
+                   {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"}]
+    frappe.get_doc({"doctype":"DocType","name":DOCTYPE,"module":"Abenext Merchant","custom":1,"issingle":1,
+        "fields":fields,"permissions":[{"role":"System Manager","read":1,"write":1}]}).insert()
+
+def operational_settings():
+    doc = frappe.get_single(DOCTYPE) if frappe.db.exists("DocType",DOCTYPE) else None
+    result = {}
+    for key,(default,low,high) in LIMITS.items():
+        value = doc.get(key) if doc else None
+        result[key] = default if value is None else max(low,min(int(value),high))
+    result["presence_expiry_seconds"] = max(result["presence_expiry_seconds"],result["heartbeat_seconds"]*2)
+    mode = doc.get("routing_mode") if doc else None
+    result["routing_mode"] = mode if mode in ("ring_all","round_robin","least_busy","merchant_assigned") else "ring_all"
+    for kind in ("hold","transfer","queue"):
+        result[kind+"_music_enabled"] = bool(doc.get(kind+"_music_enabled")) if doc else True
+        result[kind+"_music_url"] = doc.get(kind+"_music_url") if doc else None
+    return result
