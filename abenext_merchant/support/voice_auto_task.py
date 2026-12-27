@@ -31,3 +31,25 @@ def create_for_call(root_call_sid,caller,agent,reason):
             return {"status":"Created","name":task["name"]}
     finally:
         frappe.set_user(original)
+
+def process_event(root_call_sid,reason):
+    from twilio.rest import Client
+    from abenext_merchant.support.voice_access import settings
+    from abenext_merchant.support.voice_settings import operational_settings
+    provider,cfg=settings()
+    opts=operational_settings()
+    if not opts["auto_voicemail_task" if reason=="Voicemail" else "auto_missed_call_task"]:
+        return
+    root=sid(root_call_sid,"CA")
+    call=Client(provider["account_sid"],provider["auth_token"]).calls(root).fetch()
+    if call.account_sid!=provider["account_sid"] or call.direction!="inbound":
+        return
+    from abenext_merchant.support.voice_numbers import verified_numbers
+    number=normalize_number(call.to)
+    if number not in verified_numbers(provider,cfg):
+        return
+    agent=opts["follow_up_default_agent"]
+    assignment=cfg.get("agents",{}).get(agent,{})
+    if assignment.get("enabled") is not True or number not in assignment.get("numbers",[]):
+        return {"status":"Needs assignment"}
+    return create_for_call(root,call.from_,agent,reason)
