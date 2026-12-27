@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '20'
       - run: python -m compileall -q abenext_merchant/support scripts
-      - run: python -m unittest discover -s tests -p test_voice_device_state.py
+      - run: python -m unittest discover -s tests -p 'test_voice_*.py'
       - run: |
           for f in abenext_merchant/public/js/smart_voice*.js abenext_merchant/public/js/voice_*.js abenext_merchant/public/voice/sw.js; do
             case "$f" in *.bundle.js) continue;; esac

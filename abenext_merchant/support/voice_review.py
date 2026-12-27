@@ -10,7 +10,8 @@ def run_pending():
     except (OSError,ValueError):
         return
     opts=operational_settings()
-    if not opts.get("auto_unreviewed_task") or not frappe.db.exists("DocType",DOCTYPE):
+    if not opts.get("auto_unreviewed_task") or not all(frappe.db.exists("DocType", name) for name in
+        (DOCTYPE, "Merchant Follow Up Task", "AriPay Pending Merchant Identification")):
         return
     cutoff=frappe.utils.add_to_date(frappe.utils.now_datetime(),minutes=-opts["review_timeout_minutes"])
     rows=frappe.db.sql("""select c.name from `tabAriPay Voice Call` c

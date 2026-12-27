@@ -6,6 +6,7 @@ from abenext_merchant.support.voice_settings import operational_settings
 from abenext_merchant.support.voice_access import agent_access, identity
 from abenext_merchant.support.voice_session import DOCTYPE
 from abenext_merchant.support import voice_device_state as state_ops
+from abenext_merchant.support.voice_provider_busy import check as provider_busy
 
 
 def key(user):
@@ -13,7 +14,7 @@ def key(user):
 
 
 def lock(user):
-    return frappe.cache().lock(key(user) + ":lock", timeout=15, blocking_timeout=3)
+    return frappe.cache().lock(key(user) + ":lock", timeout=60, blocking_timeout=3)
 
 
 def identifier(value):
@@ -67,7 +68,7 @@ def heartbeat(device_id, available="true", reservation=None):
 
 @frappe.whitelist(methods=["POST"])
 def claim(device_id, reservation, direction):
-    _, _, agent, _ = agent_access()
+    provider, _, agent, _ = agent_access()
     device_id, reservation = identifier(device_id), identifier(reservation)
     if direction not in ("incoming", "outgoing") or agent.get(direction) is not True:
         frappe.throw("Calling direction not authorized", frappe.PermissionError)
@@ -78,8 +79,14 @@ def claim(device_id, reservation, direction):
         state = load(user, now)
         active, inviting = durable_counts(user)
         # An incoming queue invitation must be answerable by its assigned agent.
-        if not state["owner"] and (active or (inviting and direction == "outgoing")):
-            return {"granted": False}
+        if not state["owner"]:
+            if active or (inviting and direction == "outgoing") or device_id not in state["devices"]:
+                return {"granted": False}
+            # Ringing is expected for an incoming answer; active calls are not.
+            if provider_busy(provider, "client:" + identity(user), include_pending=direction == "outgoing"):
+                return {"granted": False}
+            now = time.time()
+            state = load(user, now)
         state, granted = state_ops.reserve(state, device_id, reservation, direction, now, ttl)
         save(user, state, now)
     return {"granted": granted}
@@ -96,7 +103,7 @@ def release(device_id, reservation):
     return {"released": True}
 
 
-def authorize_outgoing(user, device_id, reservation, root):
+def authorize_outgoing(provider, user, device_id, reservation, root):
     # Only called after signed Twilio webhook authentication and agent authorization.
     from abenext_merchant.support.voice_conference import sid
     try:
@@ -108,11 +115,17 @@ def authorize_outgoing(user, device_id, reservation, root):
     with lock(user):
         now = time.time()
         state, allowed = state_ops.bind_outgoing(load(user, now), device_id, reservation, root, now)
+        if not allowed:
+            return False
+        # Bind before checking provider state: a retry must use the same root.
         save(user, state, now)
-    return allowed
+        active, inviting = durable_counts(user)
+        if active or inviting:
+            return False
+        return not provider_busy(provider, "client:" + identity(user), exclude_sid=root, include_pending=True)
 
 
-def snapshot(candidates):
+def snapshot(candidates, provider):
     online, counts = [], {}
     now = time.time()
     for user in candidates:
@@ -121,5 +134,8 @@ def snapshot(candidates):
             continue
         online.append(user)
         active, inviting = durable_counts(user)
-        counts[user] = max(active, int(bool(state["owner"]))) + inviting
+        count = max(active, int(bool(state["owner"]))) + inviting
+        if not count and provider_busy(provider, "client:" + identity(user), include_pending=True):
+            count = 1
+        counts[user] = count
     return online, counts

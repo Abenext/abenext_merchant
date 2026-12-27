@@ -43,9 +43,27 @@ def dispatch_invitation(queue_name):
         agents = [a for a in agents if not frappe.db.exists(DOCTYPE,{"assigned_agent":a,"status":"Inviting"})]
         if not agents:
             return {"status":"Waiting"}
-        user = agents[0]
-        frappe.db.set_value(DOCTYPE,row.name,{"status":"Inviting","assigned_agent":user})
-        frappe.db.commit()
+        from abenext_merchant.support.voice_presence import lock, snapshot
+        user = None
+        for candidate in agents:
+            # Same per-agent lock as browser reservations. Persist the invitation
+            # before releasing it; no provider mutation happens inside this lock.
+            with lock(candidate):
+                # End the earlier read transaction before checking current claims.
+                # The outer queue-dispatch lock still protects the queue row.
+                frappe.db.rollback()
+                current = frappe.db.get_value(DOCTYPE, row.name, ["status", "expires_at"], as_dict=True)
+                if not current or current.status != "Waiting" or timeout_policy(frappe.utils.get_datetime(current.expires_at), frappe.utils.now_datetime()):
+                    return {"status": "Skipped"}
+                online, counts = snapshot([candidate], provider)
+                if candidate not in online or counts.get(candidate, 1):
+                    continue
+                frappe.db.set_value(DOCTYPE,row.name,{"status":"Inviting","assigned_agent":candidate})
+                frappe.db.commit()
+                user = candidate
+                break
+        if user is None:
+            return {"status":"Waiting"}
         client = Client(provider["account_sid"],provider["auth_token"])
         participant = invite_incoming_agent(client,provider,cfg,row.root_call_sid,row.conference_sid,row.business_number,user)
         frappe.db.set_value(DOCTYPE,row.name,"invited_call_sid",participant.call_sid)

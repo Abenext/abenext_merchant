@@ -40,7 +40,7 @@ def outgoing():
         and frappe.db.get_value("User", user, "enabled")
         and selected in agent.get("numbers", [])), None)
     from abenext_merchant.support.voice_presence import authorize_outgoing
-    if not user or selected not in verified_numbers(provider, cfg) or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])) or not authorize_outgoing(user, form.get("VoiceDevice"), form.get("VoiceReservation"), form.get("CallSid")):
+    if not user or selected not in verified_numbers(provider, cfg) or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])) or not authorize_outgoing(provider, user, form.get("VoiceDevice"), form.get("VoiceReservation"), form.get("CallSid")):
         response.say("This call is not authorized.")
         response.hangup()
     else:

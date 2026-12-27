@@ -6,7 +6,7 @@ from abenext_merchant.support.voice_routing import select_agents
 
 def next_agents(provider,cfg,business_number,last_assigned=None,merchant_agent=None):
     candidates = incoming_candidates(provider,cfg,business_number)
-    online, counts = snapshot(candidates)
+    online, counts = snapshot(candidates, provider)
     available = [user for user in online if counts.get(user,0) < 1]
     mode = cfg.get("routing",{}).get(business_number,operational_settings()["routing_mode"])
     return select_agents(candidates,mode,available,counts,last_assigned,merchant_agent)

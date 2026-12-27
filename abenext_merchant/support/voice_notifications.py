@@ -20,7 +20,12 @@ def notify_task(task_name):
 def remind_due_tasks():
     from abenext_merchant.support.voice_settings import operational_settings
     from abenext_merchant.support.voice_access import settings
-    settings()
+    try:
+        _, cfg = settings()
+    except (OSError, ValueError):
+        return
+    if not frappe.db.exists("DocType", "Merchant Follow Up Task"):
+        return
     opts=operational_settings()
     if not opts.get("follow_up_reminders_enabled",False):
         return
