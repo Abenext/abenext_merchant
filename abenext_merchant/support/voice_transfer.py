@@ -26,3 +26,18 @@ def verify_join(client, state, transfer):
     if leg.to != "client:"+target_identity or leg.status != "in-progress" or participant.status != "connected":
         frappe.throw("Target agent has not joined")
     return target_sid
+
+def set_transfer_wait(client,state,transfer,waiting):
+    from abenext_merchant.support.voice_access import agent_access
+    from abenext_merchant.support.voice_conference import audio_url
+    if not isinstance(waiting,bool):
+        raise ValueError("Invalid waiting state")
+    conference,customer,_ = authorize(client,state,transfer["target_user"])
+    if transfer.get("conference_sid") != conference or transfer.get("status") != "invited":
+        raise ValueError("Transfer mismatch")
+    _,cfg,_,_ = agent_access()
+    kwargs = {"hold":waiting}
+    if waiting:
+        base = cfg.get("public_base_url","").rstrip("/")
+        kwargs.update(hold_url=audio_url(base+"/api/method/abenext_merchant.support.voice_music.transfer"),hold_method="POST")
+    return client.conferences(conference).participants(customer).update(**kwargs)
