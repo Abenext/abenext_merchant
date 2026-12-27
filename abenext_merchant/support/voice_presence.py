@@ -25,4 +25,10 @@ def heartbeat(available="true"):
 def snapshot(candidates):
     online = [user for user in candidates if frappe.cache().get_value(key(user)) == 1]
     counts = {user:frappe.db.count(DOCTYPE,{"agent":user,"status":"active"}) for user in online}
+    from abenext_merchant.support.voice_queue_state import DOCTYPE as QUEUE_DOCTYPE
+    if frappe.db.exists("DocType", QUEUE_DOCTYPE):
+        for user in online:
+            counts[user] += frappe.db.count(QUEUE_DOCTYPE, {
+                "assigned_agent": user, "status": "Inviting"
+            })
     return online, counts
