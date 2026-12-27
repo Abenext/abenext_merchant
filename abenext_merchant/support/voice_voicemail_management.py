@@ -43,7 +43,12 @@ def set_status(name,status):
     authorized_row(name)
     if status not in ("New","Listened","Resolved"):
         frappe.throw("Invalid voicemail status")
-    frappe.db.set_value(DOCTYPE,name,"voicemail_status",status)
+    with frappe.cache().lock("aripay-voicemail-status-"+name,timeout=30,blocking_timeout=5):
+        current=frappe.db.get_value(DOCTYPE,name,"voicemail_status")
+        if current=="Resolved" and status=="Listened":
+            return {"status":current}
+        frappe.db.set_value(DOCTYPE,name,"voicemail_status",status)
+        frappe.db.commit()
     return {"status":status}
 
 @frappe.whitelist(methods=["POST"])
@@ -51,7 +56,25 @@ def create_task(name,master_data):
     info=details(name)
     if master_data not in [m.name for m in info["merchants"]]:
         frappe.throw("Select a matching merchant",frappe.PermissionError)
-    return create_follow_up(master_data,"Voicemail follow-up","Follow up on voicemail "+name)
+    root=sid(name,"CA")
+    merchant=frappe.get_doc("Master Data",master_data)
+    merchant.check_permission("read")
+    from abenext_merchant.support.voice_settings import operational_settings
+    opts=operational_settings()
+    with frappe.cache().lock("aripay-follow-up-"+root,timeout=60,blocking_timeout=5):
+        subject="Call follow-up "+root
+        existing=frappe.db.exists("Merchant Follow Up Task",{"task_name":subject})
+        if existing:
+            task=frappe.get_doc("Merchant Follow Up Task",existing)
+            task.check_permission("read")
+            if task.master_data!=master_data:
+                frappe.throw("Existing task has a different merchant")
+            return {"name":task.name,"status":"Existing"}
+        task=frappe.get_doc({"doctype":"Merchant Follow Up Task","task_name":subject,"master_data":master_data,"assigned_to":frappe.session.user,"description":"Voicemail follow-up from "+str(info["caller"]),"status":"Open","priority":opts["follow_up_priority"],"due_date":frappe.utils.add_days(frappe.utils.today(),opts["follow_up_due_days"])})
+        task.insert()
+        frappe.enqueue("abenext_merchant.support.voice_notifications.notify_task",task_name=task.name,enqueue_after_commit=True)
+        frappe.db.commit()
+        return {"name":task.name,"status":"Created"}
 
 @frappe.whitelist()
 def audio(name):
