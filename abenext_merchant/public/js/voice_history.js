@@ -19,6 +19,7 @@
     $("<strong>").text((row.direction||"Call")+" · "+(row.customer_number||"Unknown")).appendTo(panel);
     $("<div>").text((row.started_at||"")+" · "+(row.duration_seconds||0)+" seconds · "+(row.call_status||"")).appendTo(panel);
     $("<div>").text("Review: "+(row.review_status||"Pending")).appendTo(panel);
+    if(row.recording_status==="completed") $("<audio>").attr({controls:true,preload:"none",src:"/api/method/"+api+"audio?call_sid="+encodeURIComponent(row.call_sid)}).css("width","100%").appendTo(panel);
     if(row.master_data) $("<a>").attr("href","/app/master-data/"+encodeURIComponent(row.master_data)).text("Open Merchant").appendTo(panel);
     if(row.call_status==="completed"&&row.review_status!=="Reviewed"){
      $("<button>").addClass("btn btn-primary btn-sm ml-2").text("Mark as Reviewed").appendTo(panel).on("click",async function(){
