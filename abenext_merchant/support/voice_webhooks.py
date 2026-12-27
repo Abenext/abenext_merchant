@@ -1,5 +1,6 @@
 """Signed Twilio webhooks with explicit administrator-controlled live mode."""
 import frappe
+from abenext_merchant.support.voice_settings import operational_settings
 from abenext_merchant.support.voice_access import settings, identity
 from abenext_merchant.support.voice_crm import normalize_number
 from abenext_merchant.support.voice_numbers import verified_numbers
@@ -42,7 +43,7 @@ def outgoing():
         response.say("This call is not authorized.")
         response.hangup()
     else:
-        response.dial(destination, caller_id=selected, time_limit=600)
+        response.dial(destination, caller_id=selected, time_limit=operational_settings()["max_call_seconds"])
     return xml_response(response)
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -59,7 +60,7 @@ def incoming():
         and number in agent.get("numbers", [])
         and frappe.db.get_value("User", user, "enabled")]
     if agents:
-        dial = response.dial(timeout=25)
+        dial = response.dial(timeout=operational_settings()["ring_timeout_seconds"])
         for agent in agents[:10]:
             dial.client(agent)
     else:
