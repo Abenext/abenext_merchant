@@ -5,7 +5,7 @@
   function installOption(){
     if(document.getElementById("aripay-install-calling"))return;
     if(!document.querySelector('link[rel="manifest"]')){
-      const manifest=document.createElement("link");manifest.rel="manifest";manifest.href="/assets/abenext_merchant/voice/manifest.webmanifest";document.head.appendChild(manifest);
+      const manifest=document.createElement("link");manifest.rel="manifest";manifest.href="/api/method/abenext_merchant.support.voice_manifest.manifest";document.head.appendChild(manifest);
     }
     if(window.matchMedia("(display-mode: standalone)").matches||navigator.standalone)return;
     const button=document.createElement("button");
