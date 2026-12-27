@@ -157,9 +157,9 @@ def reconcile_pending():
                         members = client.conferences(row.conference_sid).participants.list()
                         if any(p.call_sid==leg.sid and p.status=="connected" for p in members) and any(p.call_sid==row.root_call_sid for p in members):
                             from abenext_merchant.support.voice_session_events import register
-                        business=frappe.db.get_value(DOCTYPE,row.name,"business_number")
-                        register(client,provider,cfg,row.root_call_sid,row.conference_sid,leg.sid,row.root_call_sid,row.assigned_agent,business)
-                        frappe.db.set_value(DOCTYPE,row.name,"status","Connected")
+                            business=frappe.db.get_value(DOCTYPE,row.name,"business_number")
+                            register(client,provider,cfg,row.root_call_sid,row.conference_sid,leg.sid,row.root_call_sid,row.assigned_agent,business)
+                            frappe.db.set_value(DOCTYPE,row.name,"status","Connected")
                 frappe.db.commit()
         except Exception:
             frappe.db.rollback()
