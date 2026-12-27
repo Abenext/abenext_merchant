@@ -9,6 +9,7 @@ LIMITS = {
     "heartbeat_seconds": (15,5,60),
     "presence_expiry_seconds": (45,15,180),
     "music_volume": (60,0,100),
+    "voicemail_max_seconds": (120,10,600),
 }
 def install_schema():
     if frappe.session.user != "Administrator":
@@ -18,6 +19,8 @@ def install_schema():
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
     fields += [
+        {"fieldname":"voicemail_enabled","label":"Enable Voicemail","fieldtype":"Check","default":"0"},
+        {"fieldname":"voicemail_consent_announcement","label":"Voicemail Consent Announcement","fieldtype":"Small Text","default":"To consent to recording and leave a voicemail, press one. Otherwise hang up."},
         {"fieldname":"queue_enabled","label":"Enable Call Queue","fieldtype":"Check","default":"1"},
         {"fieldname":"all_agents_busy_action","label":"When All Agents Busy","fieldtype":"Select","options":"Queue\nBusy Tone\nDisconnect","default":"Queue","reqd":1},
         {"fieldname":"queue_timeout_action","label":"Queue Timeout Action","fieldtype":"Select","options":"Announcement\nVoicemail\nDisconnect","default":"Announcement","reqd":1},
@@ -58,4 +61,6 @@ def operational_settings():
     timeout = doc.get("queue_timeout_action") if doc else "Announcement"
     result["queue_timeout_action"] = timeout if timeout in ("Announcement","Voicemail","Disconnect") else "Disconnect"
     result["queue_timeout_announcement"] = (doc.get("queue_timeout_announcement") if doc else None) or "All agents are busy. Please call again later."
+    result["voicemail_enabled"] = bool(doc.get("voicemail_enabled")) if doc else False
+    result["voicemail_consent_announcement"] = (doc.get("voicemail_consent_announcement") if doc else None) or "To consent to recording and leave a voicemail, press one. Otherwise hang up."
     return result
