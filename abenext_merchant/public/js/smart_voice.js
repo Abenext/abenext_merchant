@@ -26,15 +26,33 @@
     const result = await frappe.call({method: api + method, args, type: "POST"});
     return result.message;
   }
+  let callTimer, connectedAt, currentStatus="Idle";
+  function refreshHeader(){
+    if(!dialog)return;
+    const root=dialog.fields_dict.call_header.$wrapper;
+    root.empty();
+    const number=dialog.get_value("destination")||"";
+    const elapsed=connectedAt?Math.floor((Date.now()-connectedAt)/1000):0;
+    const duration=[Math.floor(elapsed/60),elapsed%60].map(x=>String(x).padStart(2,"0")).join(":");
+    const header=$("<div>").css({textAlign:"center",padding:"16px 8px"}).appendTo(root);
+    $("<div>").css({width:"68px",height:"68px",borderRadius:"50%",background:"var(--control-bg)",display:"grid",placeItems:"center",margin:"0 auto 12px",fontSize:"26px"}).text("☎").appendTo(header);
+    $("<div>").css({fontSize:"22px",fontWeight:600}).text(number||"Smart Calling").appendTo(header);
+    $("<div>").addClass("text-muted").text(currentStatus+(connectedAt?" · "+duration:"")).appendTo(header);
+  }
   function status(message) {
-    if (dialog) dialog.set_value("call_status", message);
+    currentStatus=message;
+    if (dialog) {dialog.set_value("call_status", message);refreshHeader();}
   }
   function bindCall(connection) {
     call = connection;
     status("Connecting");
-    connection.on("accept", () => status("Connected"));
+    connection.on("accept", () => {
+      if(call!==connection)return;
+      connectedAt=Date.now();clearInterval(callTimer);
+      status("Connected");callTimer=setInterval(refreshHeader,1000);
+    });
     for (const event of ["disconnect", "cancel", "reject", "error"]) {
-      connection.on(event, () => { if (call === connection) { call = null; status("Idle"); } });
+      connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); } });
     }
   }
   async function enable() {
@@ -48,6 +66,7 @@
     });
     device.on("incoming", incoming => {
       if (call) { incoming.reject(); return; }
+      if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
       bindCall(incoming);
       status("Incoming call");
       dialog.show();
@@ -110,7 +129,8 @@
     if (!dialog) dialog = new frappe.ui.Dialog({
       title: __("AriPay Smart Connect"),
       fields: [
-        {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data"},
+        {fieldname:"call_header",fieldtype:"HTML"},
+        {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data",onchange:refreshHeader},
         {fieldname:"keypad",label:__("Keypad"),fieldtype:"Button",click:()=>{
           const pad=new frappe.ui.Dialog({title:__("Keypad"),fields:[{fieldname:"keys",fieldtype:"HTML"}]});
           renderKeypad(pad.fields_dict.keys.$wrapper);
@@ -133,6 +153,7 @@
       }
     });
     dialog.show();
+    refreshHeader();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
       dialog.set_value("destination", data.cell || data.business || "");
     }).catch(() => status("Merchant unavailable"));
