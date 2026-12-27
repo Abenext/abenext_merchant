@@ -9,16 +9,7 @@ def install():
         module.install_schema()
     additions={
         voice_history.DOCTYPE:[x for x in voice_history.schema() if x["fieldname"] in ("review_status","reviewed_at")],
-        voice_settings.DOCTYPE:[
-            {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abipay Dialer","reqd":1},
-            {"fieldname":"review_timeout_minutes","label":"Review Timeout Minutes","fieldtype":"Int","default":"30"},
-            {"fieldname":"auto_unreviewed_task","label":"Auto Follow Up Task for Unreviewed Calls","fieldtype":"Check","default":"0"},
-            {"fieldname":"follow_up_due_days","label":"Follow Up Due Days","fieldtype":"Int","default":"1"},
-            {"fieldname":"follow_up_priority","label":"Follow Up Priority","fieldtype":"Select","options":"Low\nMedium\nHigh","default":"Medium"},
-            {"fieldname":"follow_up_reminders_enabled","label":"Daily Follow Up Reminders","fieldtype":"Check","default":"0"},
-            {"fieldname":"follow_up_default_agent","label":"Default Follow Up Agent","fieldtype":"Link","options":"User"},
-            {"fieldname":"auto_voicemail_task","label":"Auto Voicemail Task","fieldtype":"Check","default":"1"},
-            {"fieldname":"auto_missed_call_task","label":"Auto Missed Call Task","fieldtype":"Check","default":"1"}],
+        voice_settings.DOCTYPE:voice_settings.schema(),
         voice_queue_state.DOCTYPE:[
             {"fieldname":"voicemail_consent","label":"Voicemail Consent","fieldtype":"Check"},
             {"fieldname":"voicemail_recording_sid","label":"Voicemail Recording SID","fieldtype":"Data"},
@@ -37,6 +28,11 @@ def install():
             if "Completed" not in status.options.splitlines():
                 status.options+="\nCompleted"
                 changed=True
+        if dt==voice_settings.DOCTYPE:
+            order={f["fieldname"]:i for i,f in enumerate(fields)}
+            doc.fields.sort(key=lambda f:order.get(f.fieldname,len(order)+f.idx))
+            for i,field in enumerate(doc.fields,1):field.idx=i
+            changed=True
         if changed:
             doc.save()
     frappe.db.commit()
