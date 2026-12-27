@@ -17,3 +17,6 @@ Unit tests for authorization, signature validation, number normalization, routin
 
 ## Branding migration
 On a backed-up isolated staging site, stop voice traffic and workers before running `bench --site SITE execute abenext_merchant.support.voice_install.install`. This renames existing custom voice DocTypes in place, refuses duplicate old/new schemas, and updates legacy default dialer names. Keep existing PWA routes and provider/cache identifiers for compatibility. Validate record counts, links, settings and live test calls before enabling production.
+
+## Abenext Call Center workspace
+The explicit voice installer creates a native Desk workspace for System Managers with shortcuts to calling, records, follow-ups and settings. Existing same-module public workspace edits are preserved. It does not grant additional DocType permissions or activate calling; agents continue using their permission-checked navbar controls. Verify the workspace on Frappe v15 staging after schema migration.
