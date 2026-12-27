@@ -1,7 +1,8 @@
 /* Opt-in dialer foundation. Requires locally bundled official Twilio Voice SDK. */
 (() => {
   "use strict";
-  let device, call, dialog, presenceTimer, presenceGeneration = 0;
+  let device, call, dialog, presenceTimer, presenceGeneration = 0, dialing = false, registered = false;
+  function refreshPresence() { if (registered) startPresence(); }
   function stopPresence() {
     clearTimeout(presenceTimer);
     presenceGeneration++;
@@ -14,7 +15,7 @@
     const beat = async () => {
       let seconds = 15;
       try {
-        const data = await rpc('voice_presence.heartbeat', {available:'true'});
+        const data = await rpc('voice_presence.heartbeat', {available:call || dialing ? 'false' : 'true'});
         seconds = Math.max(5, Math.min(60, Number(data.heartbeat_seconds) || 15));
       } catch (_) {}
       if (generation === presenceGeneration) presenceTimer = setTimeout(beat, seconds * 1000);
@@ -99,6 +100,7 @@
   }
   function bindCall(connection) {
     call = connection;
+    refreshPresence();
     status("Connecting");
     connection.on("accept", () => {
       if(call!==connection)return;
@@ -106,7 +108,7 @@
       status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
     });
     for (const event of ["disconnect", "cancel", "reject", "error"]) {
-      connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); } });
+      connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); refreshPresence(); } });
     }
   }
   let enabling;
@@ -144,7 +146,7 @@
       catch (_) { device.unregister(); status("Authorization expired"); }
     });
     device.on("incoming", incoming => {
-      if (call) { incoming.reject(); return; }
+      if (call || dialing) { incoming.reject(); return; }
       if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
       bindCall(incoming);
       startRing();
@@ -170,9 +172,9 @@
       }).catch(()=>{});
     });
     device.on("error", () => { stopPresence(); status("Voice connection error"); });
-    device.on("registered", startPresence);
-    device.on("unregistered", stopPresence);
-    device.on("destroyed", stopPresence);
+    device.on("registered", () => { registered=true; startPresence(); });
+    device.on("unregistered", () => { registered=false; stopPresence(); });
+    device.on("destroyed", () => { registered=false; stopPresence(); });
     try { await device.register(); }
     catch (error) { device.destroy(); device = null; throw error; }
     dialog.set_df_property("caller_id", "options", data.numbers.join("\n"));
@@ -277,9 +279,11 @@
       ],
       primary_action_label: __("Call"),
       primary_action: async values => {
-        if (!device || call) return frappe.msgprint(__("Enable calling first or end the active call."));
+        if (!device || call || dialing) return frappe.msgprint(__("Enable calling first or end the active call."));
+        dialing=true; refreshPresence();
         try { bindCall(await device.connect({params:{To:values.destination, CallerId:values.caller_id}})); }
         catch (_) { status("Call failed"); }
+        finally { dialing=false; refreshPresence(); }
       }
     });
     if(!silent)dialog.show();
