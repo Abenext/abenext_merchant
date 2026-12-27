@@ -57,5 +57,11 @@ def process_event(root_call_sid,reason):
     agent=opts["follow_up_default_agent"]
     assignment=cfg.get("agents",{}).get(agent,{})
     if assignment.get("enabled") is not True or number not in assignment.get("numbers",[]):
+        from abenext_merchant.support.voice_unmatched import remember
+        remember(root,normalize_number(call.from_),number,"Needs assignment")
         return {"status":"Needs assignment"}
-    return create_for_call(root,call.from_,agent,reason)
+    result=create_for_call(root,call.from_,agent,reason)
+    if result.get("status") in ("Unmatched","Needs merchant selection","Needs assignment"):
+        from abenext_merchant.support.voice_unmatched import remember
+        remember(root,normalize_number(call.from_),number,result["status"])
+    return result
