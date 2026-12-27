@@ -58,7 +58,7 @@ def incoming():
     from abenext_merchant.support.voice_queue import incoming_policy
     decision = incoming_policy(provider,cfg,number)
     if decision["action"] == "Ring":
-        dial = response.dial(timeout=operational_settings()["ring_timeout_seconds"],
+        dial = response.dial(action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.incoming_result",method="POST",timeout=operational_settings()["ring_timeout_seconds"],
                              time_limit=operational_settings()["max_call_seconds"])
         for user in decision["agents"][:10]:
             dial.client(identity(user))
@@ -76,4 +76,15 @@ def incoming():
         # Fail closed until the durable queue dispatcher is installed and tested.
         response.say(operational_settings()["queue_timeout_announcement"])
         response.hangup()
+    return xml_response(response)
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def incoming_result():
+    from twilio.twiml.voice_response import VoiceResponse
+    from abenext_merchant.support.voice_conference import sid
+    provider,cfg,form=request_data("incoming_result")
+    if form.get("DialCallStatus") in ("busy","no-answer","failed","canceled"):
+        frappe.enqueue("abenext_merchant.support.voice_auto_task.process_event",root_call_sid=sid(form.get("CallSid"),"CA"),reason="Missed Call",enqueue_after_commit=True)
+    response=VoiceResponse()
+    response.hangup()
     return xml_response(response)
