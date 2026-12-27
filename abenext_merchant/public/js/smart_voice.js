@@ -85,13 +85,25 @@
     currentStatus=message;
     if (dialog) {dialog.set_value("call_status", message);refreshHeader();}
   }
+  let recordingConsent=false;
+  async function autoRecord(connection){
+    if(!recordingConsent)return;
+    for(let attempt=0;attempt<15;attempt++){
+      if(call!==connection||connection.status()!=="open")return;
+      try{
+        const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
+        if(state.available){await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});return;}
+      }catch(e){return;}
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }
   function bindCall(connection) {
     call = connection;
     status("Connecting");
     connection.on("accept", () => {
       if(call!==connection)return;
       connectedAt=Date.now();clearInterval(callTimer);
-      status("Connected");callTimer=setInterval(refreshHeader,1000);
+      status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
     });
     for (const event of ["disconnect", "cancel", "reject", "error"]) {
       connection.on(event, () => { if (call === connection) { call = null; connectedAt=null;clearInterval(callTimer);status("Idle"); } });
@@ -252,6 +264,7 @@
         {fieldname:"enable", label:__("Enable Calling"), fieldtype:"Button", click: async () => {
           try { await enable(); } catch (_) { frappe.msgprint(__("Voice setup or permission unavailable.")); }
         }},
+        {fieldname:"recording_consent",label:__("I consent to automatic recording of eligible calls"),fieldtype:"Check",default:0,onchange:()=>{recordingConsent=Boolean(dialog.get_value("recording_consent"));}},
         {fieldname:"conference",label:__("Hold / Transfer"),fieldtype:"Button",click:async()=>{try{await conferenceControls();}catch(e){frappe.msgprint("Conference action unavailable.");}}},
         {fieldname:"notifications",label:__("Enable Call Notifications"),fieldtype:"Button",click:async()=>{
           if(!window.Notification)return frappe.msgprint("Desktop notifications unavailable on this device.");
