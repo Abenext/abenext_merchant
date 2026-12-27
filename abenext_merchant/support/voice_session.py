@@ -42,6 +42,8 @@ def hold_customer(root_call_sid, hold):
         from abenext_merchant.support.voice_transfer_state import pending
         if pending(root_call_sid):
             frappe.throw("Finish or cancel the transfer before changing hold")
+        from abenext_merchant.support.voice_conference_access import require_current
+        require_current(state)
         authorize(client,state)
         result = participant.update(**kwargs)
     return {"hold":bool(result.hold)}

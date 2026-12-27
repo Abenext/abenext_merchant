@@ -9,7 +9,8 @@ def request_data(endpoint, module="voice_webhooks"):
     from twilio.request_validator import RequestValidator
     provider, cfg = settings()
     base = cfg.get("public_base_url", "").rstrip("/")
-    if not base.startswith("https://") or "?" in base or "#" in base:
+    from abenext_merchant.support.voice_security import valid_base
+    if not valid_base(base):
         frappe.throw("Voice webhook unavailable", frappe.PermissionError)
     req = frappe.request
     if req.method != "POST" or req.query_string:

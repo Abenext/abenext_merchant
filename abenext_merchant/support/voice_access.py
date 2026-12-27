@@ -55,6 +55,7 @@ def get_access_token():
     token.add_grant(VoiceGrant(outgoing_application_sid=cfg["application_sid"],
                                incoming_allow=agent.get("incoming") is True))
     encoded = token.to_jwt()
+    frappe.local.response.setdefault("headers", {})["Cache-Control"] = "no-store, private"
     return {"token": encoded.decode() if isinstance(encoded, bytes) else encoded,
             "numbers": numbers, "expires_in": 300}
 

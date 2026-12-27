@@ -40,9 +40,11 @@ def start(root_call_sid,agent_consent):
         if pending(state.root_call_sid):
             frappe.throw("Recording unavailable during transfer")
         # Recheck ownership after acquiring the recording lock.
-        current=frappe.db.get_value(DOCTYPE,state.root_call_sid,["agent","agent_call_sid","status"],as_dict=True)
-        if not current or current.agent!=state.agent or current.agent_call_sid!=state.agent_call_sid or current.status!="active":
-            frappe.throw("Conference ownership changed",frappe.PermissionError)
+        from abenext_merchant.support.voice_conference_access import require_current
+        require_current(state)
+        authorize(client,state)
+        if not eligible(state,direction,True):
+            frappe.throw("Recording consent unavailable",frappe.PermissionError)
         recordings=client.conferences(conference).recordings
         if recordings.list(limit=1):
             frappe.throw("A recording already exists for this conference")
@@ -55,6 +57,9 @@ def start(root_call_sid,agent_consent):
 def stop(root_call_sid):
     provider,client,state,conference=context(root_call_sid)
     with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
+        from abenext_merchant.support.voice_conference_access import require_current
+        require_current(state)
+        authorize(client,state)
         for rec in client.conferences(conference).recordings.list(limit=20):
             if rec.account_sid==provider["account_sid"] and rec.status in ("in-progress","paused"):
                 client.conferences(conference).recordings(rec.sid).update(status="stopped")
