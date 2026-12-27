@@ -43,7 +43,7 @@ def outgoing():
         response.say("This call is not authorized.")
         response.hangup()
     else:
-        response.dial(destination, caller_id=selected, action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.outgoing_result",method="POST",time_limit=operational_settings()["max_call_seconds"])
+        response.dial(destination, caller_id=selected, action=cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.outgoing_result",method="POST",timeout=operational_settings()["ring_timeout_seconds"],time_limit=operational_settings()["max_call_seconds"])
     return xml_response(response)
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
