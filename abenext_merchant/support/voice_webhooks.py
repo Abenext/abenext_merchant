@@ -5,7 +5,7 @@ from abenext_merchant.support.voice_access import settings, identity
 from abenext_merchant.support.voice_crm import normalize_number
 from abenext_merchant.support.voice_numbers import verified_numbers
 
-def request_data(endpoint):
+def request_data(endpoint, module="voice_webhooks"):
     from twilio.request_validator import RequestValidator
     provider, cfg = settings()
     base = cfg.get("public_base_url", "").rstrip("/")
@@ -14,7 +14,7 @@ def request_data(endpoint):
     req = frappe.request
     if req.method != "POST" or req.query_string:
         frappe.throw("Invalid webhook", frappe.PermissionError)
-    url = base + "/api/method/abenext_merchant.support.voice_webhooks." + endpoint
+    url = base + "/api/method/abenext_merchant.support." + module + "." + endpoint
     if not RequestValidator(provider["auth_token"]).validate(url, req.form, req.headers.get("X-Twilio-Signature", "")):
         frappe.throw("Invalid webhook signature", frappe.PermissionError)
     if req.form.get("AccountSid") != provider["account_sid"]:
