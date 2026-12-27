@@ -17,6 +17,12 @@ def install_schema():
         return
     fields = [{"fieldname":k,"label":k.replace("_"," ").title(),"fieldtype":"Int","default":str(v[0]),"reqd":1} for k,v in LIMITS.items()]
     fields += [{"fieldname":"routing_mode","label":"Routing Mode","fieldtype":"Select","options":"ring_all\nround_robin\nleast_busy\nmerchant_assigned","default":"ring_all","reqd":1}]
+    fields += [
+        {"fieldname":"queue_enabled","label":"Enable Call Queue","fieldtype":"Check","default":"1"},
+        {"fieldname":"all_agents_busy_action","label":"When All Agents Busy","fieldtype":"Select","options":"Queue\nBusy Tone\nDisconnect","default":"Queue","reqd":1},
+        {"fieldname":"queue_timeout_action","label":"Queue Timeout Action","fieldtype":"Select","options":"Announcement\nVoicemail\nDisconnect","default":"Announcement","reqd":1},
+        {"fieldname":"queue_timeout_announcement","label":"Queue Timeout Announcement","fieldtype":"Small Text","default":"All agents are busy. Please call again later."}
+    ]
     for kind in ("hold","transfer","queue"):
         fields += [{"fieldname":kind+"_music_enabled","label":kind.title()+" Music Enabled","fieldtype":"Check","default":"1"},
                    {"fieldname":kind+"_music_url","label":kind.title()+" Music URL","fieldtype":"Data","options":"URL"},
@@ -44,4 +50,12 @@ def operational_settings():
                 if exists:
                     from frappe.utils import get_url
                     result[kind+"_music_url"] = get_url().rstrip("/") + quote(path,safe="/")
+    result["queue_enabled"] = bool(doc.get("queue_enabled")) if doc else True
+    busy = doc.get("all_agents_busy_action") if doc else "Queue"
+    result["all_agents_busy_action"] = busy if busy in ("Queue","Busy Tone","Disconnect") else "Disconnect"
+    if not result["queue_enabled"] and result["all_agents_busy_action"] == "Queue":
+        result["all_agents_busy_action"] = "Busy Tone"
+    timeout = doc.get("queue_timeout_action") if doc else "Announcement"
+    result["queue_timeout_action"] = timeout if timeout in ("Announcement","Voicemail","Disconnect") else "Disconnect"
+    result["queue_timeout_announcement"] = (doc.get("queue_timeout_announcement") if doc else None) or "All agents are busy. Please call again later."
     return result
