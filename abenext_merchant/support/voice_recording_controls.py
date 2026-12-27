@@ -30,6 +30,8 @@ def start(root_call_sid,agent_consent):
         if recordings.list(limit=1):
             frappe.throw("A recording already exists for this conference")
         rec=recordings.create()
+        frappe.db.set_value(DOCTYPE,state.root_call_sid,"consented_recording_sid",sid(rec.sid,"RE"))
+        frappe.db.commit()
         return {"recording_sid":sid(rec.sid,"RE"),"status":rec.status}
 
 @frappe.whitelist(methods=["POST"])
