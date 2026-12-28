@@ -154,30 +154,120 @@
   function refreshHeader(){
     if(!dialog)return;
     const root=dialog.fields_dict.call_header.$wrapper;
-    root.empty();
-    const number=dialog.get_value("destination")||"";
     const elapsed=connectedAt?Math.floor((Date.now()-connectedAt)/1000):0;
     const duration=[Math.floor(elapsed/60),elapsed%60].map(x=>String(x).padStart(2,"0")).join(":");
-    const header=$("<div>").css({textAlign:"center",padding:"16px 8px"}).appendTo(root);
-    header.addClass("abenext-dialer-summary");
-    $("<div>").addClass("abenext-dialer-avatar").html('<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9zM5 14v6h14v-6M9 20v-4h6v4"/></svg>').appendTo(header);
-    const state=$("<div>").addClass("abenext-dialer-status").toggleClass("is-ready",registered&&!call&&!dialing&&!busyElsewhere).text(currentStatus+(connectedAt?" · "+duration:"")).appendTo(header);
-    if(!callerInfo)$("<div>").addClass("text-muted").text("Agent: "+(frappe.boot?.user?.full_name||frappe.session.user)).appendTo(header);
-    if(callerInfo){
-      $("<div>").addClass("text-muted").text("Agent: "+(callerInfo.agent_name||callerInfo.agent)).appendTo(header);
-      if(callerInfo.matches.length>1){
-        const select=$("<select>").addClass("form-control mt-2").appendTo(header);
-        $("<option>").val("").text("Select matching merchant").appendTo(select);
+    const ready=registered&&!call&&!dialing&&!busyElsewhere&&navigator.onLine!==false&&["Ready","Idle"].includes(currentStatus);
+    const live=call?.status()==="open";
+    let state=root.find(".abenext-dialer-status");
+    if(!state.length){
+      root.empty();
+      state=$("<div>").addClass("abenext-dialer-status").attr("role","status").appendTo(root);
+      const header=$("<div>").addClass("abenext-dialer-summary").appendTo(root);
+      $("<div>").addClass("abenext-dialer-avatar").html('<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9zM5 14v6h14v-6M9 20v-4h6v4"/></svg>').appendTo(header);
+      $("<div>").addClass("abenext-dialer-identity").appendTo(header);
+    }
+    state.toggleClass("is-ready",ready).text(ready?__("Ready • Calling connected"):currentStatus+(connectedAt?" · "+duration:""));
+    const identity=root.find(".abenext-dialer-identity");
+    const identityKey=JSON.stringify([callerInfo,selectedMerchant?.master_data]);
+    if(identity.data("identity-key")!==identityKey){
+      identity.data("identity-key",identityKey).empty();
+      $("<div>").addClass("abenext-merchant-name").text(selectedMerchant?(selectedMerchant.merchant||selectedMerchant.master_data):callerInfo?.matches?.length>1?__("Select merchant"):callerInfo?__("Unknown merchant"):__("Customer")).appendTo(identity);
+      $("<div>").addClass("text-muted").text("Agent: "+(callerInfo?.agent_name||callerInfo?.agent||frappe.boot?.user?.full_name||frappe.session.user)).appendTo(identity);
+      if(callerInfo?.matches?.length>1){
+        const select=$("<select>").addClass("form-control mt-2").attr("aria-label",__("Select matching merchant")).appendTo(identity);
+        $("<option>").val("").text(__("Select matching merchant")).appendTo(select);
         for(const m of callerInfo.matches)$("<option>").val(m.master_data).text(m.merchant+" · "+m.mid).appendTo(select);
         select.val(selectedMerchant?.master_data||"").on("change",()=>{selectedMerchant=callerInfo.matches.find(m=>m.master_data===select.val());refreshHeader();});
       }
       if(selectedMerchant){
-        $("<strong>").text(selectedMerchant.merchant||selectedMerchant.master_data).appendTo(header);
-        $("<div>").text("MID: "+(selectedMerchant.mid||"—")).appendTo(header);
-        $("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2 mr-2").text("View Merchant").appendTo(header).on("click",()=>frappe.set_route("Form","Master Data",selectedMerchant.master_data));
-        $("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text("Create Follow Up Task").appendTo(header).on("click",followUp);
-      }else if(!callerInfo.matches.length)$("<div>").addClass("text-muted").text("Unknown merchant").appendTo(header);
+        $("<small>").addClass("text-muted d-block").text("MID: "+(selectedMerchant.mid||"—")).appendTo(identity);
+        $("<button>").attr("type","button").addClass("btn btn-link btn-sm px-0").text(__("View Merchant")).appendTo(identity).on("click",()=>frappe.set_route("Form","Master Data",selectedMerchant.master_data));
+      }
     }
+    const tools=dialog.fields_dict.dialer_tools?.$wrapper;
+    if(tools){
+      tools.find("[data-action=mute]").prop("disabled",!live).attr("aria-pressed",String(!!(live&&call.isMuted()))).find(".abenext-tool-label").text(live&&call.isMuted()?__("Unmute"):__("Mute"));
+      tools.find("[data-action=conference],[data-action=hold],[data-action=record]").prop("disabled",!live);
+      tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
+    }
+    dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call);
+    dialog.get_primary_btn().prop("disabled",!!call||dialing);
+    // Do not permit destination changes while a call is in progress.
+    dialog.fields_dict.destination.$input?.prop("readonly",!!call||dialing);
+    dialog.fields_dict.caller_id.$input?.prop("disabled",!!call||dialing);
+  }
+  const dialerIcons={
+    mute:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
+    hold:'<path d="M9 5v14M15 5v14" stroke-width="3"/>',
+    record:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
+    conference:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
+    keypad:'<circle cx="6" cy="5" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="18" cy="5" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="6" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="18" cy="19" r="1"/>',
+    followup:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/>',
+    audio:'<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v4h4v-7H3m18 3v4h-4v-7h4"/>',
+    notifications:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+    phone:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.4 19.4 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.8 3.4a2 2 0 0 1-.5 2.1L8.1 10.5a16 16 0 0 0 5.4 5.4l1.3-1.3a2 2 0 0 1 2.1-.5l3.4.8a2 2 0 0 1 1.7 2z"/>',
+    end:'<path d="M3 16v-3c0-4 18-4 18 0v3h-5v-3H8v3z"/>'
+  };
+  const dialerIcon=name=>'<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+dialerIcons[name]+'</svg>';
+  function openKeypad(){
+    const pad=new frappe.ui.Dialog({title:__("Keypad"),fields:[{fieldname:"keys",fieldtype:"HTML"}]});
+    renderKeypad(pad.fields_dict.keys.$wrapper);pad.show();
+  }
+  function mountDialerTools(){
+    const root=dialog.fields_dict.dialer_tools.$wrapper;
+    if(root.children().length)return;
+    const tools=$("<div>").addClass("abenext-dialer-tools").appendTo(root);
+    const add=(key,label,action)=>{
+      const b=$("<button>").attr({type:"button","data-action":key,"aria-label":__(label)}).addClass("abenext-dialer-tool").appendTo(tools);
+      $("<span>").addClass("abenext-tool-icon").html(dialerIcon(key)).appendTo(b);
+      $("<span>").addClass("abenext-tool-label").text(__(label)).appendTo(b);
+      b.on("click",()=>Promise.resolve().then(action).catch(()=>frappe.msgprint(__("Action unavailable."))));
+    };
+    add("mute","Mute",()=>{if(call?.status()==="open"){call.mute(!call.isMuted());refreshHeader();}});
+    add("hold","Hold",async()=>{
+      const connection=call;
+      if(connection?.status()!=="open"||!connection.parameters?.CallSid)return;
+      const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
+      if(call!==connection||connection.status()!=="open")return;
+      if(!state.available)return frappe.msgprint(__("Hold requires a conference call."));
+      const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
+      frappe.show_alert(result.hold?__("Customer on hold"):__("Customer resumed"));
+    });
+    add("keypad","Keypad",openKeypad);
+    add("conference","Transfer",conferenceControls);
+    add("record","Record",async()=>{
+      const connection=call;
+      if(connection?.status()!=="open"||!connection.parameters?.CallSid)return;
+      const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
+      if(call!==connection||connection.status()!=="open")return;
+      if(!state.available)return frappe.msgprint(__("Recording controls require a conference call."));
+      const panel=new frappe.ui.Dialog({title:__("Call Recording"),fields:[
+        {fieldtype:"Button",fieldname:"start",label:__("Start Recording"),click:()=>frappe.confirm(__("Do you consent to recording this call? Customer consent is also required."),async()=>{
+          if(call!==connection||connection.status()!=="open")return;
+          try{await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});frappe.show_alert(__("Recording started"));panel.hide();}
+          catch(e){frappe.msgprint(__("Recording unavailable or consent missing."));}
+        })},
+        {fieldtype:"Button",fieldname:"stop",label:__("Stop Recording"),click:async()=>{
+          if(call!==connection||connection.status()!=="open")return;
+          try{await rpc("voice_recording_controls.stop",{root_call_sid:state.root_call_sid});frappe.show_alert(__("Recording stopped"));panel.hide();}
+          catch(e){frappe.msgprint(__("Unable to stop recording."));}
+        }}
+      ]});panel.show();
+    });
+    add("followup","Follow up",followUp);
+    const extras=$("<div>").addClass("abenext-dialer-extras").appendTo(root);
+    const extra=(key,label,action)=>{
+      $("<button>").attr({type:"button","aria-label":__(label)}).addClass("btn btn-link btn-sm").append($(dialerIcon(key)),$("<span>").text(__(label))).appendTo(extras).on("click",()=>Promise.resolve().then(action).catch(()=>frappe.msgprint(__("Action unavailable."))));
+    };
+    extra("audio","Audio devices",audioDevices);
+    extra("notifications","Call alerts",async()=>{
+      if(!window.Notification)return frappe.msgprint(__("Desktop notifications unavailable."));
+      const permission=await Notification.requestPermission();
+      frappe.msgprint(permission==="granted"?__("Call notifications enabled."):__("Notification permission not granted."));
+    });
+    const primary=dialog.get_primary_btn();
+    primary.empty().append($(dialerIcon("phone")),$("<span>").text(__("Call")));
+    $("<button>").attr("type","button").addClass("btn abenext-end-call").append($(dialerIcon("end")),$("<span>").text(__("End Call"))).insertBefore(primary).on("click",()=>{if(call)call.disconnect();});
   }
   function status(message) {
     currentStatus=message;
@@ -349,7 +439,9 @@
   }
   async function conferenceControls() {
     if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
-    const state=await rpc("voice_session.controls",{agent_call_sid:call.parameters.CallSid});
+    const connection=call;
+    const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
+    if(call!==connection||connection.status()!=="open")return;
     if (!state.available) return frappe.msgprint("Conference controls are not available for this call.");
     const panel=new frappe.ui.Dialog({title:"Conference Controls",fields:[
       {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
@@ -449,24 +541,11 @@
       fields: [
         {fieldname:"call_header",fieldtype:"HTML"},
         {fieldname:"destination", label:__("Customer Number"), fieldtype:"Data",onchange:lookupCaller},
-        {fieldname:"keypad",label:__("Keypad"),fieldtype:"Button",click:()=>{
-          const pad=new frappe.ui.Dialog({title:__("Keypad"),fields:[{fieldname:"keys",fieldtype:"HTML"}]});
-          renderKeypad(pad.fields_dict.keys.$wrapper);
-          pad.show();
-        }},
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
         {fieldname:"caller_caption",fieldtype:"HTML"},
         {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1,hidden:1},
         {fieldname:"recording_consent",label:__("I consent to automatic recording of eligible calls"),fieldtype:"Check",default:0,onchange:()=>{recordingConsent=Boolean(dialog.get_value("recording_consent"));}},
-        {fieldname:"conference",label:__("Hold / Transfer"),fieldtype:"Button",click:async()=>{try{await conferenceControls();}catch(e){frappe.msgprint("Conference action unavailable.");}}},
-        {fieldname:"notifications",label:__("Enable Call Notifications"),fieldtype:"Button",click:async()=>{
-          if(!window.Notification)return frappe.msgprint("Desktop notifications unavailable on this device.");
-          const permission=await Notification.requestPermission();
-          frappe.msgprint(permission==="granted"?"Call notifications enabled.":"Notification permission not granted.");
-        }},
-        {fieldname:"audio_devices",label:__("Audio Devices"),fieldtype:"Button",click:audioDevices},
-        {fieldname:"mute", label:__("Mute / Unmute"), fieldtype:"Button", click: () => { if (call) call.mute(!call.isMuted()); }},
-        {fieldname:"hangup", label:__("End Call"), fieldtype:"Button", click: () => { if (call) call.disconnect(); }}
+        {fieldname:"dialer_tools",fieldtype:"HTML"}
       ],
       primary_action_label: __("Call"),
       primary_action: async values => {
@@ -475,22 +554,25 @@
         try{if(!registered)await enable();}catch(e){return frappe.msgprint(__("Calling unavailable. Check microphone permission and connection."));}
         if(!device||!registered||call||dialing)return frappe.msgprint(__("Calling is connecting. Try again when Ready."));
         values=dialog.get_values();
-        if(!values||!values.destination||!values.caller_id)return frappe.msgprint(__("Enter a customer number."));
-        dialing=true;
+        if(!values||!values.destination)return frappe.msgprint(__("Enter a customer number."));
+        const caller=dialog.get_value("caller_id");
+        if(!caller)return frappe.msgprint(__("No assigned calling number."));
+        dialing=true;refreshHeader();
         try {
           if (!await claimCall("outgoing")) {
             busyElsewhere=true;status("Busy on another device");
             return frappe.msgprint(__("Agent is busy on another device or has an active queue invitation."));
           }
           if (!registered) throw new Error("Calling unavailable");
-          const connection = await device.connect({params:{To:values.destination,CallerId:values.caller_id,VoiceDevice:deviceId,VoiceReservation:reservation}});
+          const connection = await device.connect({params:{To:values.destination,CallerId:caller,VoiceDevice:deviceId,VoiceReservation:reservation}});
           if (connection.status()==="closed") throw new Error("Call closed");
           bindCall(connection);
         } catch (_) { releaseCall();status("Call failed"); }
-        finally { dialing=false; if(registered)refreshPresence();else scheduleReconnect(); }
+        finally { dialing=false;refreshHeader(); if(registered)refreshPresence();else scheduleReconnect(); }
       }
     });
     dialog.$wrapper.addClass("aripay-mobile-dialer");
+    mountDialerTools();
     const input=dialog.fields_dict.destination.$input;
     if(input)input.attr({inputmode:"tel",autocomplete:"tel"});
     if(!silent){dialog.show();if(!registered){status("Connecting calling");enable().catch(()=>status("Microphone or calling connection unavailable"));}}
