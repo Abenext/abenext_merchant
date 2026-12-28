@@ -96,3 +96,10 @@
 .aripay-mobile-dialer .abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-color);border-radius:11px;background:var(--control-bg)}
 .aripay-mobile-dialer .abenext-record-preference .btn{white-space:nowrap;min-height:32px;border-radius:8px}
 .aripay-mobile-dialer .abenext-record-preference small{margin-top:3px;font-size:11px}
+
+.aripay-mobile-dialer .abenext-inline-keypad{max-width:330px;margin:0 auto 12px}
+.aripay-mobile-dialer .abenext-inline-keypad .btn{border:1px solid var(--border-color);border-radius:12px;background:var(--control-bg);color:var(--text-color)}
+.aripay-mobile-dialer .abenext-inline-keypad .btn:hover{background:var(--card-bg,var(--fg-color));box-shadow:0 2px 7px rgba(30,30,80,.12)}
+.aripay-mobile-dialer .abenext-inline-keypad .btn small{font-size:9px;letter-spacing:1px}
+.aripay-mobile-dialer .modal-footer .standard-actions .btn{width:auto!important;min-width:0}
+.abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px}

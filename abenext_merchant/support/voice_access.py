@@ -68,3 +68,18 @@ def available():
     except frappe.PermissionError:
         return {"enabled": False}
     return {"enabled": True}
+
+@frappe.whitelist(methods=["POST"])
+def check_outgoing(destination, caller_id):
+    """Read-only preflight; signed webhook and reservation remain authoritative."""
+    provider, cfg, agent, numbers = agent_access()
+    number = normalize_number(destination)
+    if agent.get("outgoing") is not True:
+        return {"allowed": False, "reason": "Outgoing calls are not enabled for your agent."}
+    if caller_id not in numbers:
+        return {"allowed": False, "reason": "Select an assigned calling number."}
+    if not number:
+        return {"allowed": False, "reason": "Enter a valid international phone number."}
+    if cfg.get("live_calls") is not True and number not in cfg.get("test_destinations", []):
+        return {"allowed": False, "reason": "Test mode: this destination is not an authorized test number."}
+    return {"allowed": True, "destination": number}

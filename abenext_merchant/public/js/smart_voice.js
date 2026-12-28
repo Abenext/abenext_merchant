@@ -4,6 +4,7 @@
   let device, call, dialog, presenceTimer, presenceGeneration = 0, dialing = false, registered = false;
   // Unique per SDK instance/page, not shared by tabs or devices.
   let deviceId, reservation, busyElsewhere = false, dismissIncoming;
+  let assignedNumbers=[];
   let presenceChain = Promise.resolve();
   let reconnectTimer, reconnectAttempt=0, reconnectingDevice=false, tokenRefresh;
   let recoveryPending=false;
@@ -187,7 +188,8 @@
     const tools=dialog.fields_dict.dialer_tools?.$wrapper;
     if(tools){
       tools.find("[data-action=mute]").prop("disabled",!live).attr("aria-pressed",String(!!(live&&call.isMuted()))).find(".abenext-tool-label").text(live&&call.isMuted()?__("Unmute"):__("Mute"));
-      tools.find("[data-action=conference],[data-action=hold],[data-action=record]").prop("disabled",!live);
+      tools.find("[data-action=conference],[data-action=hold]").prop("disabled",!live);
+      tools.find("[data-action=record]").prop("disabled",!!call&&!live);
       tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
     }
     dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call);
@@ -215,7 +217,8 @@
   }
   function mountDialerTools(){
     const root=dialog.fields_dict.dialer_tools.$wrapper;
-    if(root.children().length)return;
+    if(root.find(".abenext-dialer-tools").length){mountDialerFooter();return;}
+    root.empty();
     const tools=$("<div>").addClass("abenext-dialer-tools").appendTo(root);
     const add=(key,label,action)=>{
       const b=$("<button>").attr({type:"button","data-action":key,"aria-label":__(label)}).addClass("abenext-dialer-tool").appendTo(tools);
@@ -233,9 +236,10 @@
       const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
       frappe.show_alert(result.hold?__("Customer on hold"):__("Customer resumed"));
     });
-    add("keypad","Keypad",openKeypad);
+    add("keypad","Keypad",()=>dialog.fields_dict.inline_keypad.$wrapper.find(".abenext-inline-keypad").toggle());
     add("conference","Transfer",conferenceControls);
     add("record","Record",async()=>{
+      if(!call){await showRecordingPreferences();return;}
       const connection=call;
       if(connection?.status()!=="open"||!connection.parameters?.CallSid)return;
       const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
@@ -265,18 +269,27 @@
       const permission=await Notification.requestPermission();
       frappe.msgprint(permission==="granted"?__("Call notifications enabled."):__("Notification permission not granted."));
     });
+    mountDialerFooter();
+  }
+  function mountDialerFooter(){
     const primary=dialog.get_primary_btn();
-    primary.empty().append($(dialerIcon("phone")),$("<span>").text(__("Call")));
-    $("<button>").attr("type","button").addClass("btn abenext-end-call").append($(dialerIcon("end")),$("<span>").text(__("End Call"))).insertBefore(primary).on("click",()=>{if(call)call.disconnect();});
+    if(!primary?.length)return;
+    if(!primary.find("svg").length)primary.empty().append($(dialerIcon("phone")),$("<span>").text(__("Call")));
+    if(!dialog.$wrapper.find(".abenext-end-call").length)$("<button>").attr("type","button").addClass("btn abenext-end-call").append($(dialerIcon("end")),$("<span>").text(__("End Call"))).insertBefore(primary).on("click",()=>{if(call)call.disconnect();});
   }
   function status(message) {
     currentStatus=message;
     if (dialog) {dialog.set_value("call_status", message);refreshHeader();}
   }
   let recordingConsent=false, recordingPolicy=false, preferenceLoaded=false, preferenceBusy=false, preferenceGeneration=0;
+  let preferenceDialog;
+  async function showRecordingPreferences(){
+    if(!preferenceDialog)preferenceDialog=new frappe.ui.Dialog({title:__("Recording Preferences"),fields:[{fieldname:"preference",fieldtype:"HTML"}]});
+    preferenceDialog.show();renderRecordingPreference();await loadRecordingPreference();
+  }
   function renderRecordingPreference(){
-    if(!dialog)return;
-    const root=dialog.fields_dict.recording_preference.$wrapper;
+    if(!preferenceDialog)return;
+    const root=preferenceDialog.fields_dict.preference.$wrapper;
     root.empty();
     const row=$("<div>").addClass("abenext-record-preference").appendTo(root);
     const copy=$("<div>").appendTo(row);
@@ -467,7 +480,8 @@
       if(device!==target)return;
       registered=false;clearReconnect();stopPresence();device=null;
     });
-    dialog.set_df_property("caller_id", "options", data.numbers.join("\n"));
+    assignedNumbers=Array.isArray(data.numbers)?data.numbers:[];
+    dialog.set_df_property("caller_id", "options", assignedNumbers.join("\n"));
     await dialog.set_value("caller_id", data.numbers[0]);
     dialog.set_df_property("caller_id","hidden",data.numbers.length===1);
     dialog.fields_dict.caller_caption.$wrapper.empty().append($("<small>").addClass("text-muted").text(data.numbers.length===1?"Calling from "+data.numbers[0]:"Select your assigned calling number"));
@@ -548,12 +562,12 @@
         if(call){
           if(call.status()!=="open")return;
           try{call.sendDigits(digit);}catch(e){frappe.msgprint("Unable to send keypad tone.");}
-        }else dialog.set_value("destination",(dialog.get_value("destination")||"")+digit);
+        }else if(!dialing)dialog.set_value("destination",(dialog.get_value("destination")||"")+digit);
       });
     }
     const actions=$("<div>").addClass("mt-2").css({display:"flex",gap:"8px"}).appendTo(root);
     for(const [label,fn] of [["+",v=>v.startsWith("+")?v:"+"+v],["Backspace",v=>v.slice(0,-1)],["Clear",()=> ""]]){
-      $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(label).appendTo(actions).on("click",()=>{if(!call)dialog.set_value("destination",fn(dialog.get_value("destination")||""));});
+      $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(label).appendTo(actions).on("click",()=>{if(!call&&!dialing)dialog.set_value("destination",fn(dialog.get_value("destination")||""));});
     }
     $("<small>").addClass("text-muted").text("During a connected call, keypad sends DTMF tones for phone menus.").appendTo(root);
   }
@@ -582,7 +596,7 @@
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
         {fieldname:"caller_caption",fieldtype:"HTML"},
         {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1,hidden:1},
-        {fieldname:"recording_preference",fieldtype:"HTML"},
+        {fieldname:"inline_keypad",fieldtype:"HTML"},
         {fieldname:"dialer_tools",fieldtype:"HTML"}
       ],
       primary_action_label: __("Call"),
@@ -593,28 +607,35 @@
         if(!device||!registered||call||dialing)return frappe.msgprint(__("Calling is connecting. Try again when Ready."));
         values=dialog.get_values();
         if(!values||!values.destination)return frappe.msgprint(__("Enter a customer number."));
-        const caller=dialog.get_value("caller_id");
+        const caller=assignedNumbers.length===1?assignedNumbers[0]:dialog.get_value("caller_id");
         if(!caller)return frappe.msgprint(__("No assigned calling number."));
         dialing=true;refreshHeader();
         try {
+          const check=await rpc("voice_access.check_outgoing",{destination:values.destination,caller_id:caller});
+          if(!check.allowed){status(check.reason);return frappe.msgprint(__(check.reason));}
           if (!await claimCall("outgoing")) {
             busyElsewhere=true;status("Busy on another device");
             return frappe.msgprint(__("Agent is busy on another device or has an active queue invitation."));
           }
           if (!registered) throw new Error("Calling unavailable");
-          const connection = await device.connect({params:{To:values.destination,CallerId:caller,VoiceDevice:deviceId,VoiceReservation:reservation}});
+          const connection = await device.connect({params:{To:check.destination,CallerId:caller,VoiceDevice:deviceId,VoiceReservation:reservation}});
           if (connection.status()==="closed") throw new Error("Call closed");
           bindCall(connection);
-        } catch (_) { releaseCall();status("Call failed"); }
+        } catch (error) { releaseCall();const code=Number(error?.code||error?.twilioError?.code);const detail=Number.isInteger(code)&&code>0?" (Twilio "+code+")":"";status("Call failed"+detail);frappe.msgprint(__("Unable to start call. Check the authorized test number and Twilio call logs.")+detail); }
         finally { dialing=false;refreshHeader(); if(registered)refreshPresence();else scheduleReconnect(); }
       }
     });
     dialog.$wrapper.addClass("aripay-mobile-dialer");
-    mountDialerTools();
-    if(!preferenceBusy){renderRecordingPreference();loadRecordingPreference();}
+    const mount=()=>{
+      const root=dialog.fields_dict.inline_keypad.$wrapper;
+      if(!root.find(".abenext-inline-keypad").length){root.empty();renderKeypad($("<div>").addClass("abenext-inline-keypad").appendTo(root));}
+      mountDialerTools();refreshHeader();
+    };
+    dialog.$wrapper.off("shown.bs.modal.abenextDialer").on("shown.bs.modal.abenextDialer",mount);
+    mount();
     const input=dialog.fields_dict.destination.$input;
     if(input)input.attr({inputmode:"tel",autocomplete:"tel"});
-    if(!silent){dialog.show();if(!registered){status("Connecting calling");enable().catch(()=>status("Microphone or calling connection unavailable"));}}
+    if(!silent){dialog.show();mount();if(!registered){status("Connecting calling");enable().catch(()=>status("Microphone or calling connection unavailable"));}}
     rpc("voice_settings.branding").then(data=>{dialog.set_title(data.dialer_name);}).catch(()=>{});
     dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"540px",marginLeft:"auto",marginRight:"auto"});
     refreshHeader();
