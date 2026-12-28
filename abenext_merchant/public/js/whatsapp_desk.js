@@ -14,6 +14,107 @@
     const list=$("<div>").css({maxHeight:"48vh",overflowY:"auto"}).appendTo(root);
     const attachments=$("<div>").addClass("mt-2").appendTo(root);
     let busy=false,closed=false,timer,dirty=false,attachmentKey="";
+    let canMedia=false,canRecord=false,selected=null,recording=null,stream=null,recordTimer=null,previewUrl=null,starting=false;
+    const toolbar=$("<div>").addClass("d-flex flex-wrap mt-3 mb-2").css("gap","8px").appendTo(root);
+    const preview=$("<div>").addClass("border rounded p-2 mb-2").hide().appendTo(root);
+    const fileInput=$("<input>").attr({type:"file",accept:"image/jpeg,image/png,video/mp4,application/pdf,audio/ogg,audio/mpeg"}).hide().appendTo(toolbar);
+    const attach=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Attach file")).appendTo(toolbar);
+    const mic=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Record voice note")).appendTo(toolbar);
+    const stop=$("<button>").attr("type","button").addClass("btn btn-danger btn-sm").text(__("Stop recording")).hide().appendTo(toolbar);
+    const mediaSend=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm").text(__("Send attachment")).hide().appendTo(toolbar);
+    const cancel=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Cancel attachment")).hide().appendTo(toolbar);
+    const mediaNote=$("<span>").addClass("small text-muted").appendTo(toolbar);
+    function controls(){
+      attach.prop("disabled",!canMedia||busy||starting||!!recording);
+      mic.prop("disabled",!canRecord||busy||starting||!!recording||!!selected);
+      stop.toggle(!!recording).prop("disabled",!recording||recording.state!=="recording");
+      mediaSend.toggle(!!selected).prop("disabled",!canMedia||busy||!!recording);
+      cancel.toggle(!!selected||!!recording||starting).prop("disabled",busy);
+    }
+    function releaseMic(){
+      clearTimeout(recordTimer);
+      if(stream)stream.getTracks().forEach(t=>t.stop());
+      stream=null;
+    }
+    function clearSelection(){
+      if(previewUrl)URL.revokeObjectURL(previewUrl);
+      previewUrl=null;selected=null;preview.empty().hide();fileInput.val("");controls();
+    }
+    function choose(blob,voice){
+      const mime=String(blob.type||"").split(";")[0];
+      const allowed=["image/jpeg","image/png","video/mp4","application/pdf","audio/ogg","audio/mpeg"];
+      if(!blob.size||blob.size>(voice?2:10)*1024*1024||(!voice&&!allowed.includes(mime))||(!voice&&mime.startsWith("image/")&&blob.size>5*1024*1024)){
+        frappe.msgprint(__("Unsupported attachment or file too large."));return;
+      }
+      clearSelection();
+      selected={blob,voice,id:Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("")};
+      preview.show();
+      $("<div>").text((voice?__("Voice note"):blob.name||mime)+" · "+Math.ceil(blob.size/1024)+" KB").appendTo(preview);
+      if(/^(image|audio|video)\//.test(mime)){
+        previewUrl=URL.createObjectURL(blob);
+        const tag=mime.startsWith("image/")?"img":mime.startsWith("audio/")?"audio":"video";
+        $("<"+tag+">").attr({src:previewUrl,controls:true}).css({display:"block",maxWidth:"100%",maxHeight:"180px"}).appendTo(preview);
+      }
+      controls();
+    }
+    attach.on("click",()=>{if(canMedia&&!busy)fileInput.trigger("click");});
+    fileInput.on("change",()=>{const file=fileInput[0].files[0];if(file&&canMedia&&!busy)choose(file,false);});
+    let recordingGeneration=0;
+    mic.on("click",async()=>{
+      if(!canRecord||busy||starting||recording||selected||closed)return;
+      if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){frappe.msgprint(__("Microphone recording is unavailable in this browser."));return;}
+      const generation=++recordingGeneration;
+      starting=true;controls();
+      try{
+        const acquired=await navigator.mediaDevices.getUserMedia({audio:true});
+        if(closed||generation!==recordingGeneration||!canRecord){acquired.getTracks().forEach(t=>t.stop());return;}
+        stream=acquired;
+        const mime=["audio/ogg;codecs=opus","audio/webm;codecs=opus","audio/mp4"].find(t=>MediaRecorder.isTypeSupported(t));
+        if(!mime)throw new Error("Unsupported format");
+        const recorder=new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:24000});
+        recording=recorder;
+        const chunks=[];let size=0,discard=false;
+        recorder.ondataavailable=e=>{
+          if(e.data.size){size+=e.data.size;if(size>2*1024*1024){discard=true;if(recorder.state==="recording")recorder.stop();}else chunks.push(e.data);}
+        };
+        recorder.onerror=()=>{discard=true;releaseMic();recording=null;mediaNote.text(__("Recording failed"));controls();};
+        recorder.onstop=()=>{
+          releaseMic();recording=null;mediaNote.text("");
+          if(!closed&&!discard&&generation===recordingGeneration&&canRecord)choose(new Blob(chunks,{type:recorder.mimeType}),true);
+          controls();
+        };
+        recorder.start(1000);
+        mediaNote.text(__("Recording — maximum 2 minutes"));
+        recordTimer=setTimeout(()=>{if(recorder.state==="recording")recorder.stop();},120000);
+      }catch(e){releaseMic();recording=null;frappe.msgprint(__("Microphone could not be started."));}
+      finally{starting=false;controls();}
+    });
+    stop.on("click",()=>{if(recording?.state==="recording")recording.stop();});
+    cancel.on("click",()=>{
+      recordingGeneration++;
+      if(recording?.state==="recording")recording.stop();
+      releaseMic();clearSelection();
+    });
+    mediaSend.on("click",async()=>{
+      if(!selected||!canMedia||busy||closed)return;
+      busy=true;controls();pane.disable_primary_action();
+      const pending=selected;
+      try{
+        const form=new FormData();
+        form.append("merchant",item.merchant);
+        form.append("request_id",pending.id);
+        form.append("voice_note",pending.voice?"1":"0");
+        form.append("file",pending.blob,pending.voice?"voice-note":pending.blob.name||"attachment");
+        const response=await fetch("/api/method/abenext_merchant.support.twilio_whatsapp_chat.send_media",{
+          method:"POST",credentials:"same-origin",redirect:"error",headers:{"X-Frappe-CSRF-Token":frappe.csrf_token},body:form});
+        if(!response.ok)throw new Error("Send unconfirmed");
+        const result=(await response.json()).message||{};
+        frappe.show_alert({message:__("Attachment status: ")+String(result.status||"unknown"),indicator:result.status==="accepted"?"green":"orange"});
+        if(result.status==="accepted"||result.status==="uncertain"||result.status==="sending")clearSelection();
+      }catch(e){frappe.msgprint(__("Attachment send not confirmed. Check history before retrying; the same request ID is retained."));}
+      finally{busy=false;controls();refresh();}
+    });
+    controls();
     function drawAttachments(items){
       const key=JSON.stringify(items);
       if(key===attachmentKey)return;
@@ -61,9 +162,10 @@
         if(nearBottom)list.scrollTop(list[0].scrollHeight);else list.scrollTop(oldTop);
         drawAttachments(data.attachments||[]);
         note.text(data.can_send?__("Customer service window open"):__("Reply unavailable: customer must message first, opt-out and permissions apply."));
+        canMedia=!!data.can_send_media;canRecord=!!data.can_record;controls();
         if(data.can_send)pane.enable_primary_action();else pane.disable_primary_action();
-      }catch(e){note.text(__("Chat status unavailable"));pane.disable_primary_action();}
-      finally{busy=false;if(!closed)timer=setTimeout(refresh,dirty?100:15000); }
+      }catch(e){canMedia=false;canRecord=false;controls();note.text(__("Chat status unavailable"));pane.disable_primary_action();}
+      finally{busy=false;controls();if(!closed)timer=setTimeout(refresh,dirty?100:15000); }
     }
     pane.set_primary_action(__("Send"),async()=>{
       if(busy||closed)return;
@@ -79,7 +181,7 @@
       finally{busy=false;refresh();}
     });
     activePilotRefresh=refresh;
-    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);mediaUrls.forEach(url=>URL.revokeObjectURL(url));if(activePilotRefresh===refresh)activePilotRefresh=null;});
+    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;recordingGeneration++;if(recording?.state==="recording")recording.stop();releaseMic();clearSelection();clearTimeout(timer);mediaUrls.forEach(url=>URL.revokeObjectURL(url));if(activePilotRefresh===refresh)activePilotRefresh=null;});
     pane.show();pane.disable_primary_action();refresh();
   }
   function makeButton(){
