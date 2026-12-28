@@ -185,6 +185,62 @@
       }
     });
   }
+  function whatsappAgents(root){
+    const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
+    $("<h5>").text(__("WhatsApp Voice — Agent Assignments")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Select existing incoming agents and authorized test callers. Only first-available routing is supported; local presence is not provider verification.")).appendTo(box);
+    const summary=$("<div>").addClass("font-weight-bold mb-2").attr("role","status").appendTo(box);
+    const rows=$("<div>").addClass("mb-3").appendTo(box);
+    $("<label>").text(__("Authorized test caller numbers — one per line")).appendTo(box);
+    const numbers=$("<textarea>").attr({rows:4,placeholder:"+15550101234","aria-label":__("Authorized test caller numbers")}).addClass("form-control mb-2").appendTo(box);
+    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2").text(__("Save WhatsApp Assignments")).prop("disabled",true).appendTo(box);
+    const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Refresh Status")).appendTo(box);
+    const note=$("<div>").addClass("small text-muted mt-2").appendTo(box);
+    let pending=false,editable=false;
+    function draw(data){
+      editable=!!data.sender_configured&&!data.voice_pilot_enabled&&!data.active_slots;
+      summary.empty();
+      $("<strong>").text(__("Reserved call slots")+": "+data.active_slots+" / "+data.limit).css("color",data.active_slots>=data.limit?"#b91c1c":"#15803d").appendTo(summary);
+      $("<div>").addClass("small text-muted").text(data.voice_pilot_enabled?__("Voice pilot enabled in site configuration"):__("Voice pilot disabled in site configuration")).appendTo(summary);
+      rows.empty();
+      const labels={ready:["Available","#15803d"],on_call:["Busy / Reserved","#b91c1c"],ringing:["Ringing","#b45309"],offline:["Offline","#64748b"],disabled:["Disabled","#64748b"]};
+      for(const a of data.agents||[]){
+        const [label,color]=labels[a.status]||["Unknown","#64748b"];
+        const row=$("<label>").addClass("border rounded p-2 mb-2 d-flex align-items-center").css({gap:"10px",cursor:"pointer"}).appendTo(rows);
+        $("<input>").attr({type:"checkbox","aria-label":a.user}).val(a.user).prop({checked:!!a.selected,disabled:!editable||!a.eligible}).appendTo(row);
+        const copy=$("<div>").css({flex:1,minWidth:0,overflowWrap:"anywhere"}).appendTo(row);
+        $("<strong>").text(a.name||a.user).appendTo(copy);
+        $("<div>").addClass("text-muted small").text(a.user).appendTo(copy);
+        $("<span>").css({color,fontWeight:600}).text(__(label)).appendTo(row);
+        $("<small>").text(String(a.whatsapp_slots)+" "+__("slots")).appendTo(row);
+      }
+      if(!data.agents?.length)$("<p>").addClass("text-muted").text(__("No eligible incoming agents found.")).appendTo(rows);
+      numbers.val((data.recipients||[]).join("\n")).prop("disabled",!editable);
+      save.prop("disabled",!editable);
+      note.text(editable?__("Assignments can be edited while the pilot is disabled."):__("Disable the pilot and finish active calls before editing. Verify the sender first."));
+    }
+    async function refresh(){
+      if(pending)return;
+      pending=true;reload.prop("disabled",true);save.prop("disabled",true);
+      try{draw(await rpc("whatsapp_voice_assignments"));}
+      catch(e){editable=false;summary.text(__("WhatsApp agent status unavailable."));}
+      finally{pending=false;reload.prop("disabled",false);save.prop("disabled",!editable);}
+    }
+    reload.on("click",refresh);
+    save.on("click",async()=>{
+      if(pending||!editable)return;
+      const users=rows.find("input:checked").map(function(){return this.value;}).get();
+      const recipients=String(numbers.val()||"").split(/[\s,]+/).filter(Boolean);
+      if(!users.length||!recipients.length)return frappe.msgprint(__("Select agents and enter test caller numbers."));
+      pending=true;save.prop("disabled",true);reload.prop("disabled",true);
+      try{
+        draw(await rpc("save_whatsapp_voice_assignments",{users:JSON.stringify(users),recipients:JSON.stringify(recipients)}));
+        frappe.show_alert({message:__("WhatsApp assignments saved"),indicator:"green"});
+      }catch(e){note.text(__("Assignments not saved. Check agent permissions and phone numbers."));}
+      finally{pending=false;save.prop("disabled",!editable);reload.prop("disabled",false);}
+    });
+    refresh();
+  }
   async function render(frm){
     const s=await rpc("status");
     if(frappe.get_route()[1]!==frm.doctype)return;
@@ -225,6 +281,7 @@
       finally{verifyButton.prop("disabled",false);}
     });
     $("<a>").attr({href:"https://console.twilio.com/",target:"_blank",rel:"noopener noreferrer"}).text(__("Open Twilio Console")).appendTo(waBox);
+    whatsappAgents(wa);
     const conn=panel(frm,"connection").empty();
     $("<h4>").text(__("Connection Status")).appendTo(conn);
     const list=$("<div>").addClass("border rounded p-3 mb-3").appendTo(conn);
