@@ -204,7 +204,9 @@
     section(panel(frm,"whatsapp"),"WhatsApp Configuration","Register your sender in Twilio Console first. Verify the sender before configuring chat and calling. Verification does not activate messaging.",[
       field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
       field("sender_sid","WhatsApp Sender SID (XE...)","Data",{reqd:1,default:s.whatsapp_sender_sid}),
-      field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid})
+      field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid}),
+      field("test_user","Authorized Chat Test User","Link",{options:"User",default:s.whatsapp_test_user}),
+      field("test_recipient","Authorized Chat Test Recipient","Data",{default:s.whatsapp_test_recipient})
     ],"save_whatsapp",again);
     const wa=panel(frm,"whatsapp");
     const waBox=$("<div>").addClass("border rounded p-3 mt-3").appendTo(wa);
