@@ -20,6 +20,25 @@ class ProviderBusyTest(unittest.TestCase):
         self.client = Mock()
         self.client.calls.list.return_value = []
 
+    def test_three_agents_with_shared_caller_id(self):
+        agents=["client:agent_"+c*40 for c in "bdf"]
+        legs=[leg("CA"+c*32,from_=a,to="+15555550100")
+              for c,a in zip("abc",agents)]
+        # All agents share one PSTN caller ID, but the provider lookup is
+        # scoped to their independent SDK endpoint and current root.
+        def listed(status,limit,**filters):
+            return [x for x in legs if status=="in-progress" and
+                    all(getattr(x,k)==v for k,v in filters.items())]
+        self.client.calls.list.side_effect=listed
+        for agent,current in zip(agents,legs):
+            self.assertIsNone(provider_busy_reason(self.client,ACCOUNT,agent,
+                                                   exclude_sid=current.sid,include_pending=True))
+            self.assertTrue(provider_busy(self.client,ACCOUNT,agent))
+        legs.pop(0)
+        self.assertFalse(provider_busy(self.client,ACCOUNT,agents[0]))
+        self.assertTrue(provider_busy(self.client,ACCOUNT,agents[1]))
+        self.assertTrue(provider_busy(self.client,ACCOUNT,agents[2]))
+
     def test_idle_checks_both_directions(self):
         self.assertFalse(provider_busy(self.client, ACCOUNT, AGENT))
         self.assertEqual(self.client.calls.list.call_count, 2)
