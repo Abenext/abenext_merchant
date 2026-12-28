@@ -62,7 +62,6 @@ def status():
         "account_sid":p.get("account_sid",""),"phone_number_sid":p.get("phone_number_sid",""),
         "api_key_sid":v.get("api_key_sid",""),"application_sid":v.get("application_sid",""),
         "test_destination":next(iter(v.get("test_destinations",[])),""),
-        "test_destinations_text":"\n".join(v.get("test_destinations",[])),
         "messaging_service_sid":w.get("messaging_service_sid",""),
         "voice_configured": bool(v), "voice_enabled": v.get("enabled") is True,
         "live_calls": v.get("live_calls") is True, "whatsapp_configured": bool(w),
@@ -93,11 +92,8 @@ def save_voice(api_key_sid, api_key_secret, application_sid, test_destination, a
         frappe.throw("Invalid voice credentials.")
     if agent_user and (agent_user == "Guest" or not frappe.db.get_value("User", agent_user, "enabled")):
         frappe.throw("Select an enabled agent.")
-    from .voice_security import test_numbers
-    try:
-        destinations=test_numbers(test_destination)
-    except ValueError:
-        frappe.throw("Enter one to three explicit test numbers in international format.")
+    if not NUMBER.fullmatch(test_destination or ""):
+        frappe.throw("Enter an explicit test number in international format.")
     with frappe.cache().lock("abenext-twilio-config", timeout=120, blocking_timeout=5):
         p = load_config(frappe.get_site_path("private"))
         if not verify(p).get("voice_capable"):
@@ -121,7 +117,7 @@ def save_voice(api_key_sid, api_key_secret, application_sid, test_destination, a
             agents[agent_user] = {"enabled": True, "incoming": str(incoming)=="1", "outgoing": str(outgoing)=="1", "numbers":[p["business_number"]]}
         old.update(dict(enabled=False, live_calls=False, api_key_sid=api_key_sid,
             api_key_secret=api_key_secret, application_sid=application_sid,
-            public_base_url=base_url(), agents=agents, test_destinations=destinations,
+            public_base_url=base_url(), agents=agents, test_destinations=[test_destination],
             conference_incoming_enabled=False, queue_dispatch_enabled=False, conference_outgoing_enabled=False))
         write_private("voice.json", old)
     return {"saved":True, "enabled":False, "live_calls":False}
@@ -205,7 +201,7 @@ def assignment_snapshot(v,p):
     numbers=dict(v.get("business_numbers",{}))
     if p.get("business_number"):
         numbers[p["business_number"]]=p["phone_number_sid"]
-    return {"numbers":[{"number":n,"phone_sid":sid,"primary":n==p.get("business_number"),"assigned_agents":sum(a.get("enabled") is True and n in a.get("numbers",[]) for a in v.get("agents",{}).values())} for n,sid in sorted(numbers.items())],
+    return {"numbers":[{"number":n,"phone_sid":sid,"primary":n==p.get("business_number")} for n,sid in sorted(numbers.items())],
         "agents":[{"user":u,"enabled":a.get("enabled") is True,"incoming":a.get("incoming") is True,"outgoing":a.get("outgoing") is True,"numbers":a.get("numbers",[])} for u,a in sorted(v.get("agents",{}).items())],
         "voice_enabled":v.get("enabled") is True,"voice_configured":bool(v.get("api_key_sid"))}
 
