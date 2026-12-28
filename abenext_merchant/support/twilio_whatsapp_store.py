@@ -35,11 +35,11 @@ def identity(account,user):
 
 
 def configured(c,channel):
-    if not valid_config(c) or not NUMBER.fullmatch(c.get("test_recipient","")) or not c.get("test_user"):
+    if not valid_config(c) or not NUMBER.fullmatch(c.get("test_recipient") or "") or not c.get("test_user"):
         return False
     if not ORIGIN.fullmatch(c.get("public_origin","")) or not NUMBER.fullmatch(c.get("business_number","")):
         return False
-    if not c.get("phone_number_sid") or c["business_number"]==c["test_recipient"]:
+    if c["business_number"]==c["test_recipient"]:
         return False
     if channel=="voice":
         return bool(SK.fullmatch(c.get("api_key_sid","")) and AP.fullmatch(c.get("twiml_app_sid",""))
