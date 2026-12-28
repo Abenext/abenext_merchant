@@ -59,7 +59,7 @@ def outgoing():
             root = sid(form.get("CallSid"), "CA")
         except ValueError:
             root = "invalid"
-        frappe.logger("abenext_voice", allow_site=True).warning("Outgoing denied: %s; call=%s", denial, root)
+        frappe.logger("abenext_voice", allow_site=True).error("Outgoing denied: %s; call=%s", denial, root)
         response.say("This call is not authorized.")
         response.hangup()
     elif cfg.get("conference_outgoing_enabled") is True:
