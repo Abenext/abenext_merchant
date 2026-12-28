@@ -3,6 +3,48 @@
   const api="abenext_merchant.support.whatsapp_desk.";
   let button, badge, busy=false, started=false, dialog;
   const rpc=(method,args={})=>frappe.call({method:api+method,args,type:"POST",quiet:true}).then(r=>r.message||{});
+  const twilio=(method,args={})=>frappe.call({method:"abenext_merchant.support.twilio_whatsapp_chat."+method,args,type:"POST",quiet:true}).then(r=>r.message||{});
+  async function pilotChat(item){
+    const pane=new frappe.ui.Dialog({title:__("WhatsApp Chat — Twilio Test"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"},{fieldname:"reply",label:__("Reply"),fieldtype:"Small Text"}]});
+    const root=pane.fields_dict.body.$wrapper;
+    $("<div>").addClass("font-weight-bold mb-2").text(item.merchant+" · "+item.recipient).appendTo(root);
+    const note=$("<p>").addClass("text-muted").appendTo(root);
+    const list=$("<div>").css({maxHeight:"48vh",overflowY:"auto"}).appendTo(root);
+    let busy=false,closed=false,timer;
+    async function refresh(){
+      if(closed||busy)return;
+      busy=true;
+      clearTimeout(timer);
+      try{
+        const data=await twilio("history",{merchant:item.merchant});
+        if(closed)return;
+        list.empty();
+        for(const m of data.messages||[]){
+          const row=$("<div>").addClass("border rounded p-2 mb-2").css({marginLeft:m.direction==="Sent"?"15%":"0",marginRight:m.direction==="Sent"?"0":"15%",background:m.direction==="Sent"?"var(--subtle-fg)":"transparent"}).appendTo(list);
+          $("<small>").addClass("text-muted").text(m.direction+" · "+m.status+" · "+new Date(m.timestamp*1000).toLocaleString()).appendTo(row);
+          $("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(m.body||"").appendTo(row);
+        }
+        note.text(data.can_send?__("Customer service window open"):__("Reply unavailable: customer must message first, opt-out and permissions apply."));
+        if(data.can_send)pane.enable_primary_action();else pane.disable_primary_action();
+      }catch(e){note.text(__("Chat status unavailable"));pane.disable_primary_action();}
+      finally{busy=false;if(!closed)timer=setTimeout(refresh,15000);}
+    }
+    pane.set_primary_action(__("Send"),async()=>{
+      if(busy||closed)return;
+      const body=(pane.get_value("reply")||"").trim();
+      if(!body||body.length>1600||!window.crypto?.getRandomValues)return;
+      busy=true;pane.disable_primary_action();
+      try{
+        const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+        const result=await twilio("send_text",{merchant:item.merchant,channel:"whatsapp",body,request_id});
+        frappe.show_alert({message:__("Message status: ")+String(result.status||"unknown"),indicator:result.status==="accepted"?"green":"orange"});
+        if(result.status==="accepted")pane.set_value("reply","");
+      }catch(e){frappe.msgprint(__("Send not confirmed. Check history before retrying."));}
+      finally{busy=false;refresh();}
+    });
+    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);});
+    pane.show();pane.disable_primary_action();refresh();
+  }
   function makeButton(){
     if(document.getElementById("abenext-floating-whatsapp"))return;
     button=document.createElement("button");
@@ -19,19 +61,22 @@
   async function poll(){
     if(busy||document.hidden)return;
     busy=true;
-    try{update(await rpc("recent"));}catch(e){}finally{busy=false;}
+    try{const data=await rpc("recent");let pilot={};try{pilot=await twilio("recent");}catch(e){}update({...data,allowed:data.allowed||pilot.allowed});}catch(e){}finally{busy=false;}
   }
   async function open(){
     try{
-      const data=await rpc("recent");update(data);
-      if(!data.allowed)return frappe.msgprint(__("WhatsApp access denied."));
-      if(!data.enabled)return frappe.msgprint(__("WhatsApp chat is not configured. Existing Meta chat must be enabled; Twilio messaging is not yet connected."));
+      const data=await rpc("recent");let pilot={};
+      try{pilot=await twilio("recent");}catch(e){}
+      update({...data,allowed:data.allowed||pilot.allowed});
+      if(!data.allowed&&!pilot.allowed)return frappe.msgprint(__("WhatsApp access denied."));
+      if(!data.enabled&&!pilot.allowed)return frappe.msgprint(__("WhatsApp chat is not configured."));
       if(dialog)dialog.hide();
-      dialog=new frappe.ui.Dialog({title:__("WhatsApp Inbox (Meta)"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"}]});
+      dialog=new frappe.ui.Dialog({title:__("WhatsApp Inbox"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"}]});
       const root=dialog.fields_dict.body.$wrapper;
       $("<p>").addClass("text-muted").text(__("Recent verified merchant conversations")).appendTo(root);
-      if(!data.conversations.length)$("<p>").text(__("No conversations available.")).appendTo(root);
-      for(const item of data.conversations){
+      if(pilot.allowed)$("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("Twilio Test Chat")+" · "+pilot.merchant+" · "+pilot.recipient).appendTo(root).on("click",()=>{dialog.hide();pilotChat(pilot);});
+      if(!(data.conversations||[]).length)$("<p>").text(__("No conversations available.")).appendTo(root);
+      for(const item of data.conversations||[]){
         $("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-2").text(item.merchant+" · +"+item.recipient+(item.unread?" ("+item.unread+" unread)":"")).appendTo(root).on("click",()=>chat(item));
       }
       dialog.show();
