@@ -22,5 +22,5 @@ class WorkspaceTest(unittest.TestCase):
         labels = [b["data"]["shortcut_name"] for b in blocks if b["type"] == "shortcut"]
         self.assertEqual(labels, [s["label"] for s in definition["shortcuts"]])
         self.assertEqual(len(labels), len(set(labels)))
-        self.assertEqual(len(labels), 9)
+        self.assertEqual(len(labels), 10)
         self.assertIn("Abenext Call Center Settings", [s.get("link_to") for s in definition["shortcuts"]])

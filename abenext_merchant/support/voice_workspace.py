@@ -21,6 +21,7 @@ def workspace_definition():
         ]),
         ("Configuration", [
             ("Call Center Settings", "DocType", "Abenext Call Center Settings"),
+            ("Twilio Settings", "DocType", "Abenext Twilio Settings"),
         ]),
     ]
     blocks, shortcuts = [], []
@@ -48,7 +49,25 @@ def install_workspace():
         existing = frappe.get_doc("Workspace", NAME)
         if existing.module != MODULE or not existing.public:
             frappe.throw("Existing workspace ownership conflict: " + NAME)
-        # Preserve site-specific edits on subsequent installations.
+        # Add only the new shortcut; preserve all other site-specific blocks.
+        label="Twilio Settings"
+        matches=[row for row in existing.shortcuts if row.label==label]
+        if matches and (len(matches)!=1 or matches[0].link_to!="Abenext Twilio Settings"):
+            frappe.throw("Existing Twilio Settings shortcut conflict")
+        blocks=json.loads(existing.content or "[]")
+        changed=False
+        if not matches:
+            existing.append("shortcuts",dict(label=label,type="DocType",link_to="Abenext Twilio Settings",color="Grey"))
+            changed=True
+        if not any(b.get("type")=="shortcut" and b.get("data",{}).get("shortcut_name")==label for b in blocks):
+            block_id="abenext_twilio_settings"
+            while any(b.get("id")==block_id for b in blocks):
+                block_id+="_"
+            blocks.append(dict(id=block_id,type="shortcut",data=dict(shortcut_name=label,col=3)))
+            existing.content=json.dumps(blocks)
+            changed=True
+        if changed:
+            existing.save()
         return NAME
     definition = workspace_definition()
     for shortcut in definition["shortcuts"]:

@@ -15,13 +15,12 @@
     d.show();
   }
 
-  async function assignmentPanel(kind){
+  async function assignmentPanel(kind,host){
     const data=await rpc("assignments");
     const isAgent=kind==="agents";
-    const d=new frappe.ui.Dialog({title:__(isAgent?"Agent Assignment":"Calling Numbers"),size:"extra-large",fields:[{fieldname:"content",fieldtype:"HTML"}]});
-    const root=d.fields_dict.content.$wrapper;
+    const root=host.empty();
     $("<p>").addClass("text-muted").text(data.voice_enabled?__("Calling is enabled. Finish active calls and disable calling before editing."):__("Configure credentials once, then manage assignments here.")).appendTo(root);
-    const refresh=()=>{d.hide();assignmentPanel(kind).catch(()=>frappe.msgprint(__("Unable to reload assignments.")));};
+    const refresh=()=>assignmentPanel(kind,host).catch(()=>frappe.msgprint(__("Unable to reload assignments.")));
     const edit=(item)=>{
       if(isAgent){
         if(!data.numbers.length)return frappe.msgprint(__("Configure a calling number first."));
@@ -61,46 +60,93 @@
       }
     }
     if(!rows.length)$("<p>").addClass("text-muted").text(__("No records yet.")).appendTo(root);
-    if(!data.voice_enabled&&data.voice_configured)d.set_primary_action(__(isAgent?"Add Agent":"Add Calling Number"),()=>edit());
-    d.show();
+    if(!data.voice_enabled&&data.voice_configured)$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text(__(isAgent?"Add Agent":"Add Calling Number")).appendTo(root).on("click",()=>edit());
   }
+  const manager=()=>frappe.session.user==="Administrator"||(frappe.user_roles||frappe.boot?.user?.roles||[]).includes("System Manager");
+  const panel=(frm,key)=>frm.fields_dict[key+"_panel"].$wrapper;
+  function section(root,title,description,fields,method,done,disabled=false){
+    root.empty();
+    $("<h4>").text(__(title)).appendTo(root);
+    $("<p>").addClass("text-muted").text(__(description)).appendTo(root);
+    const controls=[];
+    const body=$("<div>").css({maxWidth:"720px"}).appendTo(root);
+    for(const df of fields){
+      const control=frappe.ui.form.make_control({parent:body,df,render_input:true});
+      control.refresh();
+      if(df.default!==undefined)control.set_value(df.default);
+      controls.push(control);
+    }
+    const button=$("<button>").attr("type","button").addClass("btn btn-primary mt-2").text(__("Verify & Save")).prop("disabled",disabled).appendTo(body);
+    button.on("click",async()=>{
+      const values={};
+      for(const c of controls){
+        const value=c.get_value();
+        if(c.df.reqd&&!value)return frappe.msgprint(__("Required field: ")+c.df.label);
+        values[c.df.fieldname]=value||"";
+      }
+      button.prop("disabled",true);
+      try{
+        await rpc(method,values);
+        frappe.show_alert({message:__("Configuration saved"),indicator:"green"});
+        await done();
+      }catch(e){frappe.msgprint(__("Configuration could not be saved. Check the details and permissions."));}
+      finally{
+        for(const c of controls)if(c.df.fieldtype==="Password")c.set_value("");
+        button.prop("disabled",disabled);
+      }
+    });
+  }
+  async function render(frm){
+    const s=await rpc("status");
+    if(frappe.get_route()[1]!==frm.doctype)return;
+    const again=()=>render(frm);
+    section(panel(frm,"account"),"Twilio Account","Configure the account and primary verified voice number. Enter the Auth Token again only when saving account settings.",[
+      field("account_sid","Account SID","Data",{reqd:1,default:s.account_sid}),
+      field("auth_token","Auth Token","Password",{reqd:1}),
+      field("phone_number_sid","Phone Number SID (PN...)","Data",{reqd:1,default:s.phone_number_sid}),
+      field("business_number","Business Number","Data",{reqd:1,default:s.business_number})
+    ],"save_account",again,s.voice_enabled);
+    section(panel(frm,"calling"),"Calling Credentials","Shared credentials for all agents. Calls remain disabled until test activation.",[
+      field("api_key_sid","API Key SID","Data",{reqd:1,default:s.api_key_sid}),
+      field("api_key_secret","API Key Secret","Password",{reqd:1}),
+      field("application_sid","TwiML App SID","Data",{reqd:1,default:s.application_sid}),
+      field("test_destination","Authorized Test Phone Number","Data",{reqd:1,default:s.test_destination})
+    ],"save_voice",again,s.voice_enabled);
+    section(panel(frm,"whatsapp"),"WhatsApp Configuration","Settings only. Twilio messaging transport and sender verification are not implemented.",[
+      field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
+      field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid})
+    ],"save_whatsapp",again);
+    const conn=panel(frm,"connection").empty();
+    $("<h4>").text(__("Connection Status")).appendTo(conn);
+    const list=$("<div>").addClass("border rounded p-3 mb-3").appendTo(conn);
+    for(const [label,value] of [
+      ["Account",s.account_configured?"Configured":"Not configured"],
+      ["Voice credentials",s.voice_configured?"Configured":"Not configured"],
+      ["Calling",s.voice_enabled?"Enabled":"Disabled"],
+      ["Unrestricted live calls",s.live_calls?"Enabled":"Disabled"],
+      ["WhatsApp",s.whatsapp_configured?"Settings saved — transport pending":"Not configured"],
+      ["Incoming POST webhook",s.incoming_url],["Outgoing POST webhook",s.outgoing_url]
+    ]){
+      const row=$("<div>").addClass("mb-2").appendTo(list);
+      $("<strong>").text(__(label)+": ").appendTo(row);
+      $("<span>").css("overflow-wrap","anywhere").text(value).appendTo(row);
+    }
+    const action=(label,method,message,disabled)=>$("<button>").attr("type","button").addClass("btn btn-default mr-2 mb-2").text(__(label)).prop("disabled",disabled).appendTo(conn).on("click",()=>frappe.confirm(__(message),async()=>{try{await rpc(method);await again();}catch(e){}}));
+    action("Enable Test Calling","enable_test_voice","Enable calling only to the authorized test number?",s.voice_enabled||!s.voice_configured);
+    action("Disable Calling","disable_voice","Disable voice access? Ensure no calls are active.",!s.voice_enabled);
+    $("<button>").attr("type","button").addClass("btn btn-default mb-2").text(__("Refresh Status")).appendTo(conn).on("click",()=>again().catch(()=>frappe.msgprint(__("Unable to load configuration."))));
+    await Promise.all(["numbers","agents"].map(key=>assignmentPanel(key,panel(frm,key))));
+  }
+  frappe.ui.form.on("Abenext Twilio Settings",{
+    refresh(frm){
+      frm.disable_save();
+      if(!manager())return;
+      render(frm).catch(()=>frappe.msgprint(__("Unable to load Twilio configuration. Check the site URL and private file permissions.")));
+    }
+  });
   frappe.ui.form.on("Abenext Call Center Settings",{
     refresh(frm){
-      if(!frappe.user.has_role("System Manager")&&frappe.session.user!=="Administrator")return;
-      const group=__("Twilio Configuration");
-      const update=()=>rpc("status").then(s=>{
-        const lines=[
-          __("Account: ")+(s.account_configured?__("Configured"):__("Not configured")),
-          __("Calling: ")+(s.voice_enabled?__("Enabled (check live status)"):__("Disabled")),
-          __("Live calls: ")+(s.live_calls?__("Enabled"):__("Disabled")),
-          __("Twilio WhatsApp: ")+(s.whatsapp_configured?__("Settings saved"):__("Not configured"))+" — "+__("Messaging transport not implemented"),
-          __("Incoming webhook: ")+s.incoming_url,__("Outgoing webhook: ")+s.outgoing_url
-        ];
-        const body=document.createElement("div");
-        for(const line of lines){const p=document.createElement("p");p.textContent=line;body.appendChild(p);}
-        frappe.msgprint({title:__("Twilio Connection Status"),message:body.innerHTML});
-      });
-      frm.add_custom_button(__("Account & Number"),()=>editor("Twilio Account",[
-        field("account_sid","Account SID","Data",{reqd:1}),
-        field("auth_token","Auth Token","Password",{reqd:1}),
-        field("phone_number_sid","Phone Number SID (PN...)","Data",{reqd:1}),
-        field("business_number","Business Number","Data",{reqd:1})
-      ],"save_account",update),group);
-      frm.add_custom_button(__("Calling Credentials"),()=>editor("Twilio Calling",[
-        field("api_key_sid","API Key SID","Data",{reqd:1}),
-        field("api_key_secret","API Key Secret","Password",{reqd:1}),
-        field("application_sid","TwiML App SID","Data",{reqd:1}),
-        field("test_destination","Authorized Test Phone Number","Data",{reqd:1})
-      ],"save_voice",update),group);
-      frm.add_custom_button(__("Calling Numbers"),()=>assignmentPanel("numbers").catch(()=>frappe.msgprint(__("Unable to load numbers."))),group);
-      frm.add_custom_button(__("Agent Assignment"),()=>assignmentPanel("agents").catch(()=>frappe.msgprint(__("Unable to load agents."))),group);
-      frm.add_custom_button(__("WhatsApp Settings"),()=>editor("Twilio WhatsApp (configuration only)",[
-        field("number","WhatsApp Business Number","Data",{reqd:1}),
-        field("messaging_service_sid","Messaging Service SID (optional)")
-      ],"save_whatsapp",update),group);
-      frm.add_custom_button(__("Connection Status"),update,group);
-      frm.add_custom_button(__("Enable Test Calling"),()=>frappe.confirm(__("Enable calling only to the authorized test number?"),()=>rpc("enable_test_voice").then(update)),group);
-      frm.add_custom_button(__("Disable Calling"),()=>frappe.confirm(__("Disable voice access? Ensure no calls are active."),()=>rpc("disable_voice").then(update)),group);
+      if(manager())frm.add_custom_button(__("Twilio Settings"),()=>frappe.set_route("Form","Abenext Twilio Settings"));
     }
   });
 })();

@@ -40,7 +40,9 @@ def install():
             changed=True
         if changed:
             doc.save()
+    from abenext_merchant.support import twilio_form
+    twilio_form.install_schema()
     from abenext_merchant.support.voice_workspace import install_workspace
     workspace = install_workspace()
     frappe.db.commit()
-    return {"installed":[m.DOCTYPE for m in modules],"workspace":workspace,"live_activation":False}
+    return {"installed":[m.DOCTYPE for m in modules]+[twilio_form.DOCTYPE],"workspace":workspace,"live_activation":False}

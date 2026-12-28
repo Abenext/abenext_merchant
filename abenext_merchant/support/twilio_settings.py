@@ -59,6 +59,10 @@ def status():
     w = read_private("whatsapp.json")
     # Never return credentials or a raw configuration object.
     return {"account_configured": bool(p), "business_number": p.get("business_number",""),
+        "account_sid":p.get("account_sid",""),"phone_number_sid":p.get("phone_number_sid",""),
+        "api_key_sid":v.get("api_key_sid",""),"application_sid":v.get("application_sid",""),
+        "test_destination":next(iter(v.get("test_destinations",[])),""),
+        "messaging_service_sid":w.get("messaging_service_sid",""),
         "voice_configured": bool(v), "voice_enabled": v.get("enabled") is True,
         "live_calls": v.get("live_calls") is True, "whatsapp_configured": bool(w),
         "whatsapp_number": w.get("number",""), "whatsapp_transport": "not_implemented",
