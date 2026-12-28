@@ -6,7 +6,7 @@ import frappe
 import requests
 
 from .chat_store import (registered_number, matching_merchants, window_open,
-                         claim_send, finish_send, history, opted_out)
+                         claim_send, finish_send, history, opted_out, call_test_recipients)
 from .inbox import open_store
 
 
@@ -48,7 +48,7 @@ def get_history(merchant, recipient, limit=50):
         from .incoming_calls import ringing
         incoming=None
         if all(_enabled("merchant_whatsapp_"+k+"_enabled") for k in
-                    ("calling_check","call_signaling","call_browser","call_incoming","ingress","worker")) and recipient==registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient")) and not opted_out(db,merchant,phone_id,recipient):
+                    ("calling_check","call_signaling","call_browser","call_incoming","ingress","worker")) and recipient in call_test_recipients(frappe.conf) and not opted_out(db,merchant,phone_id,recipient):
             incoming=ringing(db,merchant,phone_id,recipient)
         return {"incoming_call":incoming,"enabled":True,"messages":history(db,merchant,phone_id,recipient,limit),
                 "can_send":_enabled("merchant_whatsapp_send_enabled") and
@@ -58,7 +58,7 @@ def get_history(merchant, recipient, limit=50):
                 "calling_check_enabled":_enabled("merchant_whatsapp_calling_check_enabled"),
                 "test_call_enabled":all(_enabled("merchant_whatsapp_"+k+"_enabled") for k in
                     ("calling_check","call_signaling","call_browser","call_incoming","ingress","worker")) and
-                    recipient==registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient")) and
+                    recipient in call_test_recipients(frappe.conf) and
                     not opted_out(db,merchant,phone_id,recipient)}
     finally:
         db.close()
