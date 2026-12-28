@@ -279,3 +279,26 @@ def remove_agent(user):
         v.setdefault("agents",{}).pop(user,None)
         write_private("voice.json",v)
         return assignment_snapshot(v,p)
+
+
+@frappe.whitelist(methods=["POST"])
+def agent_live_status():
+    """Manager-only read-only presence. No provider polling or call mutations."""
+    require_manager()
+    import time
+    from .voice_presence import load, durable_counts
+    from .voice_team_status import classify
+    v = read_private("voice.json")
+    now = time.time()
+    rows = []
+    for user, agent in sorted(v.get("agents", {}).items()):
+        profile = frappe.db.get_value("User", user, ["full_name", "enabled"], as_dict=True) or {}
+        enabled = bool(profile.get("enabled")) and agent.get("enabled") is True and v.get("enabled") is True
+        state = load(user, now)
+        active, inviting = durable_counts(user)
+        status, count = classify(enabled, state, active, inviting)
+        rows.append({"user": user, "name": profile.get("full_name") or user,
+                     "status": status, "active_calls": count,
+                     "devices": len(state["devices"])})
+    frappe.local.response.setdefault("headers", {})["Cache-Control"] = "no-store, private"
+    return {"agents": rows}
