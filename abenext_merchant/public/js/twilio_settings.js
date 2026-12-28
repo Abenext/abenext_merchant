@@ -20,7 +20,6 @@
     const isAgent=kind==="agents";
     const root=host.empty();
     $("<p>").addClass("text-muted").text(data.voice_enabled?__("Calling is enabled. Finish active calls and disable calling before editing."):__("Configure credentials once, then manage assignments here.")).appendTo(root);
-    if(isAgent)$("<p>").addClass("text-muted").text(__("Assign the same verified calling number to three distinct ERP users for concurrent calls. Each user has a separate call session.")).appendTo(root);
     const refresh=()=>assignmentPanel(kind,host).catch(()=>frappe.msgprint(__("Unable to reload assignments.")));
     const edit=(item)=>{
       if(isAgent){
@@ -44,13 +43,13 @@
     };
     const table=$("<table>").addClass("table table-bordered table-hover").appendTo($("<div>").addClass("table-responsive").appendTo(root));
     const head=$("<tr>").appendTo($("<thead>").appendTo(table));
-    for(const title of (isAgent?["ERP User","Assigned Numbers","Incoming","Outgoing","Enabled","Actions"]:["Calling Number","Phone Number SID","Type","Assigned Agents","Actions"]))$("<th>").text(__(title)).appendTo(head);
+    for(const title of (isAgent?["ERP User","Assigned Numbers","Incoming","Outgoing","Enabled","Actions"]:["Calling Number","Phone Number SID","Type","Actions"]))$("<th>").text(__(title)).appendTo(head);
     const body=$("<tbody>").appendTo(table);
     const rows=isAgent?data.agents:data.numbers;
     const yes=x=>x?__("Yes"):__("No");
     for(const item of rows){
       const row=$("<tr>").appendTo(body);
-      const values=isAgent?[item.user,item.numbers.join(", "),yes(item.incoming),yes(item.outgoing),yes(item.enabled)]:[item.number,item.phone_sid,item.primary?__("Primary"):__("Additional"),item.assigned_agents];
+      const values=isAgent?[item.user,item.numbers.join(", "),yes(item.incoming),yes(item.outgoing),yes(item.enabled)]:[item.number,item.phone_sid,item.primary?__("Primary"):__("Additional")];
       values.forEach(v=>$("<td>").text(v).appendTo(row));
       const actions=$("<td>").appendTo(row);
       if(!data.voice_enabled&&(isAgent||!item.primary)){
@@ -111,7 +110,7 @@
       field("api_key_sid","API Key SID","Data",{reqd:1,default:s.api_key_sid}),
       field("api_key_secret","API Key Secret","Password",{reqd:1}),
       field("application_sid","TwiML App SID","Data",{reqd:1,default:s.application_sid}),
-      field("test_destination","Authorized Test Phone Numbers (up to 3, one per line)","Small Text",{reqd:1,default:s.test_destinations_text||s.test_destination})
+      field("test_destination","Authorized Test Phone Number","Data",{reqd:1,default:s.test_destination})
     ],"save_voice",again,s.voice_enabled);
     section(panel(frm,"whatsapp"),"WhatsApp Configuration","Settings only. Twilio messaging transport and sender verification are not implemented.",[
       field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
@@ -133,7 +132,7 @@
       $("<span>").css("overflow-wrap","anywhere").text(value).appendTo(row);
     }
     const action=(label,method,message,disabled)=>$("<button>").attr("type","button").addClass("btn btn-default mr-2 mb-2").text(__(label)).prop("disabled",disabled).appendTo(conn).on("click",()=>frappe.confirm(__(message),async()=>{try{await rpc(method);await again();}catch(e){}}));
-    action("Enable Test Calling","enable_test_voice","Enable calling only to the authorized test numbers?",s.voice_enabled||!s.voice_configured);
+    action("Enable Test Calling","enable_test_voice","Enable calling only to the authorized test number?",s.voice_enabled||!s.voice_configured);
     $("<button>").attr("type","button").addClass("btn btn-primary mr-2 mb-2").text(__("Enable Live Calling")).prop("disabled",!s.voice_enabled||s.live_calls||!s.voice_configured).appendTo(conn).on("click",()=>frappe.confirm(__("Enable real incoming and outgoing calls for assigned agents? Twilio charges may apply. Confirm authorized business use and finish any active tests first."),async()=>{try{await rpc("enable_live_voice",{confirm:"ENABLE LIVE CALLING"});await again();}catch(e){}}));
     action("Disable Calling","disable_voice","Disable voice access? Ensure no calls are active.",!s.voice_enabled);
     $("<button>").attr("type","button").addClass("btn btn-default mb-2").text(__("Refresh Status")).appendTo(conn).on("click",()=>again().catch(()=>frappe.msgprint(__("Unable to load configuration."))));
