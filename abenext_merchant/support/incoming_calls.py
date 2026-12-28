@@ -4,7 +4,7 @@ import re
 import time
 from .routing import event_key,contact_key
 from .chat_store import matching_merchants
-from .call_signals import initialize as init_calls, audio_sdp, call_id
+from .call_signals import initialize as init_calls, audio_sdp, call_id, check_capacity
 
 
 def initialize(db):
@@ -92,9 +92,9 @@ def reserve(db,key,merchant,phone,recipient,actor,request,answer,now=None):
         row=db.execute("""SELECT provider FROM incoming_test_calls WHERE id=? AND merchant=?
              AND phone=? AND recipient=? AND state='ringing' AND stamp BETWEEN ? AND ?""",
              (key,merchant,phone,recipient,now-25,now)).fetchone()
-        if not row or db.execute("""SELECT 1 FROM test_calls WHERE phone_id=?
-           AND state IN ('starting','requested','uncertain','ending')""",(phone,)).fetchone():
+        if not row:
             raise ValueError("Call unavailable")
+        check_capacity(db,phone,actor)
         db.execute("INSERT INTO test_calls VALUES(?,?,?,?,?,?,?,'starting',?)",
                    (request,merchant,phone,recipient,actor,digest,now,row[0]))
         db.execute("""UPDATE incoming_test_calls SET state='pre_accepting',request=?,answer_hash=?,offer=NULL
