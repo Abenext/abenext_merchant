@@ -6,7 +6,7 @@ from abenext_merchant.support.voice_settings import operational_settings
 from abenext_merchant.support.voice_access import agent_access, identity
 from abenext_merchant.support.voice_session import DOCTYPE
 from abenext_merchant.support import voice_device_state as state_ops
-from abenext_merchant.support.voice_provider_busy import check as provider_busy
+from abenext_merchant.support.voice_provider_busy import check as provider_busy, check_reason
 
 
 def key(user):
@@ -80,16 +80,23 @@ def claim(device_id, reservation, direction):
         active, inviting = durable_counts(user)
         # An incoming queue invitation must be answerable by its assigned agent.
         if not state["owner"]:
-            if active or (inviting and direction == "outgoing") or device_id not in state["devices"]:
-                return {"granted": False}
+            reason = ("active_session" if active else
+                      "queue_invitation" if inviting and direction == "outgoing" else
+                      "device_not_registered" if device_id not in state["devices"] else None)
             # Ringing is expected for an incoming answer; active calls are not.
-            if provider_busy(provider, "client:" + identity(user), include_pending=direction == "outgoing"):
-                return {"granted": False}
+            if not reason:
+                reason = check_reason(provider, "client:" + identity(user),
+                                      include_pending=direction == "outgoing")
+            if reason:
+                frappe.logger("abenext_voice", allow_site=True).warning(
+                    "Call reservation denied: %s; agent=%s; direction=%s",
+                    reason, identity(user), direction)
+                return {"granted": False, "reason": reason}
             now = time.time()
             state = load(user, now)
         state, granted = state_ops.reserve(state, device_id, reservation, direction, now, ttl)
         save(user, state, now)
-    return {"granted": granted}
+    return {"granted": granted, "reason": None if granted else "another_device_reservation"}
 
 
 @frappe.whitelist(methods=["POST"])
