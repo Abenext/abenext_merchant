@@ -201,10 +201,28 @@
       field("application_sid","TwiML App SID","Data",{reqd:1,default:s.application_sid}),
       field("test_destination","Authorized Test Phone Number","Data",{reqd:1,default:s.test_destination})
     ],"save_voice",again,s.voice_enabled);
-    section(panel(frm,"whatsapp"),"WhatsApp Configuration","Settings only. Twilio messaging transport and sender verification are not implemented.",[
+    section(panel(frm,"whatsapp"),"WhatsApp Configuration","Register your sender in Twilio Console first. Verify the sender before configuring chat and calling. Verification does not activate messaging.",[
       field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
+      field("sender_sid","WhatsApp Sender SID (XE...)","Data",{reqd:1,default:s.whatsapp_sender_sid}),
       field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid})
     ],"save_whatsapp",again);
+    const wa=panel(frm,"whatsapp");
+    const waBox=$("<div>").addClass("border rounded p-3 mt-3").appendTo(wa);
+    $("<h5>").text(__("WhatsApp Connection Status")).appendTo(waBox);
+    const waStatus=$("<div>").addClass("mb-2").attr("role","status").text(__("Not checked")).appendTo(waBox);
+    const verifyButton=$("<button>").attr("type","button").addClass("btn btn-default btn-sm mr-2").text(__("Check Sender Status")).appendTo(waBox);
+    verifyButton.on("click",async()=>{
+      verifyButton.prop("disabled",true);
+      try{
+        const result=await rpc("whatsapp_sender_status");
+        waStatus.empty();
+        $("<strong>").css("color",result.verified?"#15803d":"#b45309").text(__("Sender")+": "+result.status).appendTo(waStatus);
+        $("<div>").text(__("Voice application")+": "+(result.voice_application_configured?__("Configured at provider"):__("Not configured"))).appendTo(waStatus);
+        $("<div>").addClass("text-muted").text(__("ERP chat and voice transport: not activated")).appendTo(waStatus);
+      }catch(e){waStatus.text(__("Unable to check sender status."));}
+      finally{verifyButton.prop("disabled",false);}
+    });
+    $("<a>").attr({href:"https://console.twilio.com/",target:"_blank",rel:"noopener noreferrer"}).text(__("Open Twilio Console")).appendTo(waBox);
     const conn=panel(frm,"connection").empty();
     $("<h4>").text(__("Connection Status")).appendTo(conn);
     const list=$("<div>").addClass("border rounded p-3 mb-3").appendTo(conn);
@@ -213,7 +231,7 @@
       ["Voice credentials",s.voice_configured?"Configured":"Not configured"],
       ["Calling",s.voice_enabled?"Enabled":"Disabled"],
       ["Unrestricted live calls",s.live_calls?"Enabled":"Disabled"],
-      ["WhatsApp",s.whatsapp_configured?"Settings saved — transport pending":"Not configured"],
+      ["WhatsApp",s.whatsapp_sender_sid?"Sender saved — check online status; transport pending":s.whatsapp_configured?"Legacy settings — sender verification required":"Not configured"],
       ["Incoming POST webhook",s.incoming_url],["Outgoing POST webhook",s.outgoing_url]
     ]){
       const row=$("<div>").addClass("mb-2").appendTo(list);
