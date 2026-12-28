@@ -11,6 +11,10 @@ from werkzeug.wrappers import Response
 from .twilio_provider import load_config,get_json,NoRedirect,NUMBER
 from .twilio_settings import read_private,base_url
 from . import twilio_whatsapp_store as p
+from . import twilio_whatsapp_media as media
+
+def media_enabled():
+    return frappe.conf.get("merchant_twilio_whatsapp_media_enabled") in (1,"1",True)
 
 def private():
     return frappe.get_site_path("private")
@@ -126,12 +130,15 @@ def message(**kwargs):
         if not isinstance(body,str) or len(body)>4096:
             return forbidden()
         if not body.strip() and str(data.get("NumMedia","0"))!="0":
-            body="[Media received — attachment review not enabled]"
+            body="[Attachment received]"
     except Exception:
         return Response("Retry later",status=503,content_type="text/plain")
     with p.store(private()) as db:
         inserted=p.inbound(db,c,merchant,channel,sid,body,stamp)
-    if inserted:
+        items=media.media_from_form(c,data) if media_enabled() else []
+        if items:
+            media.bind_media(db,c,sid,items,merchant)
+    if inserted or items:
         notify_chat(c,merchant,"incoming")
     return xml()
 
@@ -213,4 +220,21 @@ def history(merchant):
     with p.store(private()) as db:
         data=p.history(db,c,merchant,"whatsapp")
         data["can_send"]=p.can_send(db,c,merchant,"whatsapp") and binding(c,frappe.session.user,True)==merchant
+        data["attachments"]=media.attachments(db,c,merchant,"whatsapp") if media_enabled() else []
         return data
+
+
+@frappe.whitelist(methods=["GET"])
+def download_media(merchant,message_id,media_id):
+    if not media_enabled():
+        frappe.throw("Attachments disabled",frappe.PermissionError)
+    c=context(merchant,"whatsapp")
+    try:
+        with p.store(private()) as db:
+            path,mime=media.media_path(db,c,merchant,"whatsapp",message_id,media_id)
+        data=media.download(c,path,mime)
+    except Exception:
+        frappe.throw("Attachment unavailable or failed security checks")
+    return Response(data,content_type="application/octet-stream",headers={
+        "Content-Disposition":"attachment; filename=whatsapp"+media.MIME[mime],
+        "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
