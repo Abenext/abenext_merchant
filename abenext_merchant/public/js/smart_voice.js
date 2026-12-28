@@ -86,11 +86,22 @@
     }
     return data;
   }
+  let claimFailure = null;
+  function claimFailureMessage() {
+    const reason = claimFailure || "reservation_denied";
+    if (reason === "another_device_reservation") return __("Agent is busy on another device.");
+    if (reason === "active_session" || reason === "another_provider_call_active") return __("An active call exists for this agent.");
+    if (reason === "queue_invitation") return __("An incoming queue invitation is pending for this agent.");
+    if (reason === "device_not_registered") return __("Calling registration is not ready. Try again.");
+    if (/^provider_lookup_(failed|error_[0-9]+)$/.test(reason) || reason === "provider_call_identity_mismatch") return __("Unable to verify this agent’s provider call status.")+" ("+reason+")";
+    return __("Unable to reserve this call.")+" ("+reason+")";
+  }
   async function claimCall(direction) {
+    claimFailure = null;
     const token = crypto.randomUUID();
     await heartbeat(true);
     const result = await presenceRPC("claim",{reservation:token,direction});
-    if (!result.granted) return false;
+    if (!result.granted) {claimFailure = result.reason || "reservation_denied";return false;}
     reservation = token;
     return true;
   }
@@ -431,8 +442,8 @@
           dialing=true;popup.disable_primary_action();
           try {
             if (!await claimCall("incoming")) {
-              busyElsewhere=true;dismissIncoming?.();
-              frappe.msgprint(__("Agent is busy on another device."));
+              busyElsewhere=claimFailure==="another_device_reservation";dismissIncoming?.();
+              frappe.msgprint(claimFailureMessage());
               return;
             }
             if (call!==incoming || !registered) {releaseCall();return;}
@@ -617,8 +628,9 @@
           const check=await rpc("voice_access.check_outgoing",{destination:values.destination,caller_id:caller});
           if(!check.allowed){status(check.reason);return frappe.msgprint(__(check.reason));}
           if (!await claimCall("outgoing")) {
-            busyElsewhere=true;status("Busy on another device");
-            return frappe.msgprint(__("Agent is busy on another device or has an active queue invitation."));
+            busyElsewhere=claimFailure==="another_device_reservation";
+            status(busyElsewhere?"Busy on another device":"Ready");
+            return frappe.msgprint(claimFailureMessage());
           }
           if (!registered) throw new Error("Calling unavailable");
           const connection = await device.connect({params:{To:check.destination,CallerId:caller,VoiceDevice:deviceId,VoiceReservation:reservation}});
