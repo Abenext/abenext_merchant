@@ -1,7 +1,7 @@
 import frappe
 from abenext_merchant.support.voice_access import settings,identity
 from abenext_merchant.support.voice_crm import normalize_number
-from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference import sid, call_from
 from abenext_merchant.support.voice_history import DOCTYPE
 from abenext_merchant.support.voice_numbers import verified_numbers
 
@@ -16,12 +16,12 @@ def capture(root_call_sid,leg_sid,direction,outcome):
         return
     if direction=="Incoming":
         number=normalize_number(call.to)
-        customer=normalize_number(call.from_)
+        customer=normalize_number(call_from(call))
         endpoint=leg.to if leg else ""
     elif direction=="Outgoing" and leg:
-        number=normalize_number(leg.from_)
+        number=normalize_number(call_from(leg))
         customer=normalize_number(leg.to)
-        endpoint=call.from_
+        endpoint=call_from(call)
     else:
         return
     if number not in verified_numbers(provider,cfg):
@@ -75,7 +75,7 @@ def capture_queue(name):
     assignment=cfg.get("agents",{}).get(user,{})
     if assignment.get("enabled") is not True or row.business_number not in assignment.get("numbers",[]) or not frappe.db.get_value("User",user,"enabled"):
         return
-    customer=normalize_number(call.from_)
+    customer=normalize_number(call_from(call))
     original=frappe.session.user
     try:
         frappe.set_user(user)

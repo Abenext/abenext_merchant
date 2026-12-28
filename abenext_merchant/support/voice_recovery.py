@@ -1,5 +1,5 @@
 """Read-only provider confirmation for stale local call state."""
-from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference import sid, call_from
 
 TERMINAL = frozenset(("completed", "busy", "failed", "no-answer", "canceled"))
 ACTIVE = frozenset(("queued", "ringing", "in-progress"))
@@ -10,7 +10,7 @@ def leg_state(client, account, endpoint, call_sid):
     try:
         call_sid = sid(call_sid, "CA")
         leg = client.calls(call_sid).fetch()
-        if leg.sid != call_sid or leg.account_sid != account or endpoint not in (leg.from_, leg.to):
+        if leg.sid != call_sid or leg.account_sid != account or endpoint not in (call_from(leg), leg.to):
             return "unknown"
         if leg.status in TERMINAL:
             return "ended"

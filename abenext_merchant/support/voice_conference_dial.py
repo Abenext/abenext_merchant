@@ -1,4 +1,5 @@
 """Internal conference dialing; not enabled in production webhooks yet."""
+from abenext_merchant.support.voice_conference import call_from
 from abenext_merchant.support.voice_conference import sid, audio_url
 from abenext_merchant.support.voice_crm import normalize_number
 from abenext_merchant.support.voice_access import identity
@@ -16,7 +17,7 @@ def dial_customer(client, provider, cfg, root_call_sid, user, destination, busin
     if cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations",[]):
         raise ValueError("Destination not authorized")
     leg = client.calls(root).fetch()
-    if leg.account_sid != provider["account_sid"] or leg.from_ != "client:"+identity(user):
+    if leg.account_sid != provider["account_sid"] or call_from(leg) != "client:"+identity(user):
         raise ValueError("Root call identity mismatch")
     from abenext_merchant.support.voice_settings import operational_settings
     return client.conferences("aripay-"+root).participants.create(

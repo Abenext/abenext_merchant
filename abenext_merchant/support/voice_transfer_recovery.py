@@ -1,11 +1,11 @@
 """Reconcile verified transfer legs without redialing or guessing ownership."""
-from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference import sid, call_from
 from abenext_merchant.support.voice_transfer_policy import TERMINAL,target_state
 
 
 def source_ended(client,account,source,endpoint):
     leg=client.calls(sid(source,"CA")).fetch()
-    if leg.sid!=source or leg.account_sid!=account or endpoint not in (leg.from_,leg.to):
+    if leg.sid!=source or leg.account_sid!=account or endpoint not in (call_from(leg),leg.to):
         raise ValueError("Source leg mismatch")
     return leg.status in TERMINAL
 

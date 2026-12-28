@@ -3,7 +3,7 @@
 Twilio call-list data can be eventually consistent. Keep local reservations and
 durable queue claims as well. Never interpret a failed lookup as an idle agent.
 """
-from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference import sid, call_from
 
 
 def provider_busy_reason(client, account_sid, endpoint, exclude_sid=None, include_pending=False):
@@ -16,7 +16,8 @@ def provider_busy_reason(client, account_sid, endpoint, exclude_sid=None, includ
             for field in ("from_", "to"):
                 calls = client.calls.list(status=status, limit=2, **{field: endpoint})
                 for call in calls:
-                    if call.account_sid != account_sid or getattr(call, field) != endpoint:
+                    source = call_from(call) if field == "from_" else call.to
+                    if call.account_sid != account_sid or source != endpoint:
                         return "provider_call_identity_mismatch"
                     sid(call.sid, "CA")
                     if call.sid != exclude_sid:

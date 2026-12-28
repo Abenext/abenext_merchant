@@ -7,6 +7,13 @@ def sid(value, prefix):
         raise ValueError("Invalid provider identifier")
     return value
 
+def call_from(call):
+    """Twilio v9 CallInstance uses _from; older SDKs expose from_."""
+    if hasattr(call, "_from"):
+        return call._from
+    return getattr(call, "from_", None)
+
+
 def audio_url(value):
     parts = urlsplit(value or "")
     if parts.scheme != "https" or not parts.hostname or parts.username or parts.password or parts.fragment:

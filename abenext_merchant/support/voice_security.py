@@ -1,3 +1,4 @@
+from abenext_merchant.support.voice_conference import call_from
 """Pure fail-closed checks shared by voice authorization and consent."""
 from urllib.parse import urlsplit
 
@@ -29,4 +30,4 @@ def owner_matches(current,expected):
 
 def agent_leg_matches(leg,account,call_sid,endpoint):
     return (leg.sid==call_sid and leg.account_sid==account
-            and endpoint in (leg.from_,leg.to) and leg.status=="in-progress")
+            and endpoint in (call_from(leg),leg.to) and leg.status=="in-progress")

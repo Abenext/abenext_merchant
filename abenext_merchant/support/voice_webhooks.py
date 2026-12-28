@@ -1,4 +1,5 @@
 """Signed Twilio webhooks with explicit administrator-controlled live mode."""
+from abenext_merchant.support.voice_conference import call_from
 import frappe
 from abenext_merchant.support.voice_settings import operational_settings
 from abenext_merchant.support.voice_access import settings, identity
@@ -54,7 +55,7 @@ def outgoing():
     if denial:
         # The caller hears a generic denial; managers can inspect a safe reason.
         # Do not log tokens, credentials, numbers or raw webhook payloads.
-        from abenext_merchant.support.voice_conference import sid
+        from abenext_merchant.support.voice_conference import sid, call_from
         try:
             root = sid(form.get("CallSid"), "CA")
         except ValueError:
@@ -161,7 +162,7 @@ def incoming_consent():
     client=Client(provider["account_sid"],provider["auth_token"])
     call=client.calls(root).fetch()
     number=normalize_number(call.to)
-    if call.account_sid!=provider["account_sid"] or call.direction!="inbound" or number not in verified_numbers(provider,cfg) or (cfg.get("live_calls") is not True and normalize_number(call.from_) not in cfg.get("test_destinations",[])):
+    if call.account_sid!=provider["account_sid"] or call.direction!="inbound" or number not in verified_numbers(provider,cfg) or (cfg.get("live_calls") is not True and normalize_number(call_from(call)) not in cfg.get("test_destinations",[])):
         frappe.throw("Call identity mismatch",frappe.PermissionError)
     if cfg.get("conference_incoming_enabled") is not True or cfg.get("queue_dispatch_enabled") is not True:
         response=VoiceResponse()

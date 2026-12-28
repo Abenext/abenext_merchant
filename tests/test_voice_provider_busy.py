@@ -36,6 +36,21 @@ class ProviderBusyTest(unittest.TestCase):
         self.client.calls.list.side_effect = [[leg()], []]
         self.assertFalse(provider_busy(self.client, ACCOUNT, AGENT, exclude_sid=ROOT))
 
+    def test_twilio_v9_current_root_excluded(self):
+        current = SimpleNamespace(sid=ROOT, account_sid=ACCOUNT, _from=AGENT, to=None)
+        self.client.calls.list.side_effect = [[current], [], [current], [], [], []]
+        self.assertIsNone(provider_busy_reason(self.client, ACCOUNT, AGENT, exclude_sid=ROOT, include_pending=True))
+        self.assertEqual(self.client.calls.list.call_count, 6)
+        self.assertEqual(self.client.calls.list.call_args_list[0].kwargs["from_"], AGENT)
+
+    def test_twilio_v9_competing_call_blocks(self):
+        self.client.calls.list.return_value = [SimpleNamespace(sid=OTHER, account_sid=ACCOUNT, _from=AGENT, to=None)]
+        self.assertEqual(provider_busy_reason(self.client, ACCOUNT, AGENT, exclude_sid=ROOT), "another_provider_call_active")
+
+    def test_twilio_v9_missing_sender_fails_closed(self):
+        self.client.calls.list.return_value = [SimpleNamespace(sid=ROOT, account_sid=ACCOUNT, _from=None, to=None)]
+        self.assertEqual(provider_busy_reason(self.client, ACCOUNT, AGENT, exclude_sid=ROOT), "provider_call_identity_mismatch")
+
     def test_second_root_blocks(self):
         self.client.calls.list.return_value = [leg(), leg(OTHER)]
         self.assertTrue(provider_busy(self.client, ACCOUNT, AGENT, exclude_sid=ROOT))

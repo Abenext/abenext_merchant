@@ -3,7 +3,7 @@ import frappe
 from abenext_merchant.support.voice_access import agent_access
 from abenext_merchant.support.voice_queue_state import DOCTYPE
 from abenext_merchant.support.voice_crm import normalize_number,create_follow_up
-from abenext_merchant.support.voice_conference import sid
+from abenext_merchant.support.voice_conference import sid, call_from
 
 def authorized_row(name):
     provider,cfg,agent,numbers = agent_access()
@@ -35,7 +35,7 @@ def details(name):
     call = Client(provider["account_sid"],provider["auth_token"]).calls(sid(row.root_call_sid,"CA")).fetch()
     if call.account_sid!=provider["account_sid"] or normalize_number(call.to)!=row.business_number:
         frappe.throw("Call identity mismatch",frappe.PermissionError)
-    number=normalize_number(call.from_)
+    number=normalize_number(call_from(call))
     return {"name":row.name,"caller":number,"merchants":merchant_matches(number),"status":row.voicemail_status or "New"}
 
 @frappe.whitelist(methods=["POST"])
