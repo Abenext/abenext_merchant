@@ -76,6 +76,18 @@ def signed(method):
     return c,data
 
 
+def notify_chat(c, merchant, kind):
+    """Best-effort private invalidation only; history RPC rechecks access."""
+    try:
+        if not enabled("whatsapp") or binding(c,c.get("test_user"))!=merchant:
+            return
+        frappe.publish_realtime("abenext_twilio_whatsapp_changed",
+            {"kind":kind}, user=c["test_user"])
+    except Exception:
+        # A socket outage must not undo persisted messages or cause a resend.
+        pass
+
+
 def xml(body="<Response/>"):
     return Response(body,content_type="application/xml",headers={"Cache-Control":"no-store"})
 
@@ -119,7 +131,8 @@ def message(**kwargs):
         return Response("Retry later",status=503,content_type="text/plain")
     with p.store(private()) as db:
         inserted=p.inbound(db,c,merchant,channel,sid,body,stamp)
-
+    if inserted:
+        notify_chat(c,merchant,"incoming")
     return xml()
 
 
@@ -134,7 +147,11 @@ def message_status(**kwargs):
             or data.get("To")!=p.channel_address(channel,c.get("test_recipient",""))):
         return xml()
     with p.store(private()) as db:
-        p.receipt(db,c,data.get("MessageSid"),channel,data.get("MessageStatus"))
+        changed=p.receipt(db,c,data.get("MessageSid"),channel,data.get("MessageStatus"))
+    if changed:
+        merchant=binding(c,c.get("test_user"))
+        if merchant:
+            notify_chat(c,merchant,"receipt")
     return xml()
 
 
@@ -177,7 +194,8 @@ def send_text(merchant,channel,body,request_id):
             return {"status":state,"duplicate":True}
         state,sid=transport(c,channel,body)
         p.finish_message(db,c,request_id,state,sid)
-        return {"status":state,"duplicate":False}
+    notify_chat(c,merchant,"outgoing")
+    return {"status":state,"duplicate":False}
 
 
 
