@@ -65,7 +65,7 @@ def status():
         "messaging_service_sid":w.get("messaging_service_sid",""),
         "voice_configured": bool(v), "voice_enabled": v.get("enabled") is True,
         "live_calls": v.get("live_calls") is True, "whatsapp_configured": bool(w),
-        "whatsapp_number": w.get("number",""), "whatsapp_transport": "not_implemented",
+        "whatsapp_number": w.get("number",""), "whatsapp_sender_sid": w.get("sender_sid",""), "whatsapp_transport": "not_implemented",
         "incoming_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.incoming",
         "outgoing_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.outgoing"}
 
@@ -187,15 +187,30 @@ def _enable_voice(live=False):
     return {"enabled":True,"live_calls":live}
 
 @frappe.whitelist(methods=["POST"])
-def save_whatsapp(number, messaging_service_sid=""):
+def save_whatsapp(number, messaging_service_sid="", sender_sid=""):
     require_manager()
     if not NUMBER.fullmatch(number or "") or (messaging_service_sid and not re.fullmatch(r"MG[0-9a-fA-F]{32}", messaging_service_sid)):
         frappe.throw("Invalid WhatsApp number or Messaging Service SID.")
+    from .twilio_whatsapp_sender import inspect, SENDER
+    if not SENDER.fullmatch(sender_sid or ""):
+        frappe.throw("Enter the registered WhatsApp Sender SID (XE...).")
     with frappe.cache().lock("abenext-twilio-config", timeout=120, blocking_timeout=5):
-        if not load_config(frappe.get_site_path("private")):
-            frappe.throw("Configure Twilio account first.")
-        write_private("whatsapp.json",dict(number=number,messaging_service_sid=messaging_service_sid,enabled=False))
-    return {"saved":True,"enabled":False,"transport":"not_implemented"}
+        provider = load_config(frappe.get_site_path("private"))
+        result = inspect(provider, number, sender_sid)
+        if not result["verified"]:
+            frappe.throw("WhatsApp sender verification failed: " + result["status"])
+        write_private("whatsapp.json",dict(number=number,sender_sid=sender_sid,
+            messaging_service_sid=messaging_service_sid,enabled=False))
+    return {"saved":True,"enabled":False,"transport":"not_implemented",**result}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_sender_status():
+    require_manager()
+    from .twilio_whatsapp_sender import inspect
+    w = read_private("whatsapp.json")
+    result = inspect(load_config(frappe.get_site_path("private")), w.get("number"), w.get("sender_sid"))
+    return {**result, "transport":"not_implemented", "enabled":False}
+
 
 def assignment_snapshot(v,p):
     numbers=dict(v.get("business_numbers",{}))
