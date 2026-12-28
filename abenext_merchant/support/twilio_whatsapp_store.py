@@ -243,10 +243,10 @@ def history(db,c,merchant,channel):
     args=(scope(c),merchant,c["test_recipient"])
     messages=db.execute("""SELECT direction,stamp,body,state FROM messages WHERE scope=? AND merchant=?
         AND recipient=? AND channel=? ORDER BY stamp DESC,rowid DESC LIMIT 50""",args+(channel,)).fetchall()
-    calls=db.execute("""SELECT direction,stamp,state,duration FROM calls WHERE scope=? AND merchant=?
-        AND recipient=? ORDER BY stamp DESC LIMIT 30""",args).fetchall()
+    calls=db.execute("""SELECT direction,stamp,state,duration,actor FROM calls WHERE scope=? AND merchant=?
+        AND recipient=? ORDER BY stamp DESC,rowid DESC LIMIT 30""",args).fetchall()
     return {"messages":[dict(zip(("direction","timestamp","body","status"),r)) for r in reversed(messages)],
-            "calls":[dict(zip(("direction","timestamp","status","duration"),r)) for r in calls]}
+            "calls":[dict(zip(("direction","timestamp","status","duration","agent"),r)) for r in calls]}
 
 
 def verified_call(c,params,direction,fetch,now=None):
