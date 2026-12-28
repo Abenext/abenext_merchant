@@ -1,0 +1,198 @@
+"""Isolated, explicitly enabled Twilio WhatsApp text pilot."""
+from email.utils import parsedate_to_datetime
+import time
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import Request,build_opener
+import base64
+import json
+import frappe
+from werkzeug.wrappers import Response
+from .twilio_provider import load_config,get_json,NoRedirect,NUMBER
+from .twilio_settings import read_private,base_url
+from . import twilio_whatsapp_store as p
+
+def private():
+    return frappe.get_site_path("private")
+
+def enabled(channel):
+    return channel=="whatsapp" and frappe.conf.get("merchant_twilio_whatsapp_chat_pilot_enabled") in (1,"1",True)
+
+def config():
+    provider=load_config(private())
+    w=read_private("whatsapp.json")
+    if not provider or not w.get("sender_sid") or not NUMBER.fullmatch(w.get("number","")):
+        return {}
+    return dict(provider,business_number=w["number"],whatsapp_sender=w["number"],
+                public_origin=base_url(),test_user=w.get("test_user"),test_recipient=w.get("test_recipient"))
+
+def permitted_user(c,user):
+    return bool(user and user!="Guest" and user==c.get("test_user")
+        and frappe.db.exists("User",{"name":user,"enabled":1,"user_type":"System User"})
+        and (user=="Administrator" or set(frappe.get_roles(user))&{"Ariipay","System Manager"}))
+
+
+def binding(c,user,write=False):
+    if not permitted_user(c,user):
+        return None
+    number=c.get("test_recipient")
+    if not number:
+        return None
+    rows=frappe.get_all("Master Data",fields=["name","cell_number","business_phone_number"])
+    matches=[r.name for r in rows if number in {p.normalize(r.cell_number),p.normalize(r.business_phone_number)}]
+    if len(matches)!=1:
+        return None
+    doc=frappe.get_doc("Master Data",matches[0])
+    if not frappe.has_permission("Master Data",ptype="read",doc=doc,user=user):
+        return None
+    if write and not frappe.has_permission("Master Data",ptype="write",doc=doc,user=user):
+        return None
+    return doc.name
+
+
+def context(merchant,channel,write=False):
+    c=config()
+    if not enabled(channel) or not p.configured(c,channel):
+        frappe.throw("Twilio pilot is disabled or not configured")
+    if binding(c,frappe.session.user,write)!=merchant or not merchant:
+        frappe.throw("Only the authorized test merchant is available",frappe.PermissionError)
+    return c
+
+
+def signed(method):
+    c=config()
+    if not c or not c.get("public_origin"):
+        raise ValueError("Not configured")
+    req=frappe.request
+    if (req.method!="POST" or req.query_string or req.mimetype!="application/x-www-form-urlencoded"
+            or req.content_length is None or req.content_length>65536):
+        raise ValueError("Invalid request")
+    form=req.form
+    if not p.validate_form(c,method,form,req.headers.get("X-Twilio-Signature","")):
+        raise ValueError("Invalid signature or account")
+    data=form.to_dict()
+    if data.get("AccountSid")!=c["account_sid"]:
+        raise ValueError("Unexpected account")
+    return c,data
+
+
+def xml(body="<Response/>"):
+    return Response(body,content_type="application/xml",headers={"Cache-Control":"no-store"})
+
+
+def forbidden():
+    return Response("Forbidden",status=403,content_type="text/plain")
+
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def message(**kwargs):
+    try:
+        c,data=signed("message")
+    except (ValueError,OSError,ImportError,KeyError,TypeError):
+        return forbidden()
+    channel="whatsapp" if data.get("To","").startswith("whatsapp:") else "sms"
+    if not enabled(channel) or not p.configured(c,channel):
+        return forbidden()
+    if (data.get("To")!=p.channel_address(channel,c["business_number"])
+            or data.get("From")!=p.channel_address(channel,c["test_recipient"])):
+        return xml()
+    merchant=binding(c,c["test_user"],True)
+    sid=data.get("MessageSid","")
+    if not merchant or not p.SM.fullmatch(sid):
+        return xml()
+    # Use provider creation timestamp, not retry arrival time, for the 24h window.
+    try:
+        record=get_json(c["account_sid"]+"/Messages/"+sid,c)
+        if (record.get("sid")!=sid or record.get("account_sid")!=c["account_sid"]
+            or record.get("direction")!="inbound" or record.get("from")!=data.get("From")
+            or record.get("to")!=data.get("To")):
+            return forbidden()
+        stamp=int(parsedate_to_datetime(record["date_created"]).timestamp())
+        if not 0<stamp<=int(time.time())+60:
+            return forbidden()
+        body=record.get("body") or ""
+        if not isinstance(body,str) or len(body)>4096:
+            return forbidden()
+        if not body.strip() and str(data.get("NumMedia","0"))!="0":
+            body="[Media received — attachment review not enabled]"
+    except Exception:
+        return Response("Retry later",status=503,content_type="text/plain")
+    with p.store(private()) as db:
+        inserted=p.inbound(db,c,merchant,channel,sid,body,stamp)
+
+    return xml()
+
+
+@frappe.whitelist(allow_guest=True,methods=["POST"])
+def message_status(**kwargs):
+    try:
+        c,data=signed("message_status")
+    except (ValueError,OSError,ImportError,KeyError,TypeError):
+        return forbidden()
+    channel="whatsapp" if data.get("To","").startswith("whatsapp:") else "sms"
+    if (data.get("From")!=p.channel_address(channel,c.get("business_number",""))
+            or data.get("To")!=p.channel_address(channel,c.get("test_recipient",""))):
+        return xml()
+    with p.store(private()) as db:
+        p.receipt(db,c,data.get("MessageSid"),channel,data.get("MessageStatus"))
+    return xml()
+
+
+def transport(c,channel,body):
+    # No retries; a timeout or malformed response leaves an unresolved durable hold.
+    auth=base64.b64encode((c["account_sid"]+":"+c["auth_token"]).encode()).decode()
+    data=urlencode({"From":p.channel_address(channel,c["business_number"]),
+        "To":p.channel_address(channel,c["test_recipient"]),"Body":body,
+        "StatusCallback":p.callback(c,"message_status")}).encode()
+    req=Request("https://api.twilio.com/2010-04-01/Accounts/"+c["account_sid"]+"/Messages.json",
+                data=data,headers={"Authorization":"Basic "+auth,
+                "Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"})
+    try:
+        with build_opener(NoRedirect()).open(req,timeout=20) as r:
+            raw=r.read(262145)
+            if len(raw)>262144:
+                return "uncertain",None
+            record=json.loads(raw)
+            sid=record.get("sid","")
+            if (p.SM.fullmatch(sid) and record.get("account_sid")==c["account_sid"]
+                and record.get("to")==p.channel_address(channel,c["test_recipient"])
+                and record.get("from")==p.channel_address(channel,c["business_number"])):
+                return "accepted",sid
+    except HTTPError as e:
+        if e.code in (400,401,403,404,422):
+            return "rejected",None
+    except Exception:
+        pass
+    return "uncertain",None
+
+
+@frappe.whitelist(methods=["POST"])
+def send_text(merchant,channel,body,request_id):
+    if channel != "whatsapp":
+        frappe.throw("Invalid channel")
+    c=context(merchant,channel,True)
+    with p.store(private()) as db:
+        new,state=p.claim_message(db,c,merchant,frappe.session.user,channel,body,request_id)
+        if not new:
+            return {"status":state,"duplicate":True}
+        state,sid=transport(c,channel,body)
+        p.finish_message(db,c,request_id,state,sid)
+        return {"status":state,"duplicate":False}
+
+
+
+@frappe.whitelist(methods=["POST"])
+def recent():
+    c=config()
+    if not enabled("whatsapp") or not p.configured(c,"whatsapp"):
+        return {"allowed":False}
+    merchant=binding(c,frappe.session.user)
+    return {"allowed":bool(merchant),"merchant":merchant,"recipient":c["test_recipient"] if merchant else None}
+
+@frappe.whitelist(methods=["POST"])
+def history(merchant):
+    c=context(merchant,"whatsapp")
+    with p.store(private()) as db:
+        data=p.history(db,c,merchant,"whatsapp")
+        data["can_send"]=p.can_send(db,c,merchant,"whatsapp") and binding(c,frappe.session.user,True)==merchant
+        return data
