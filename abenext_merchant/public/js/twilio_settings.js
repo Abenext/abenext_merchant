@@ -133,6 +133,7 @@
     }
     const action=(label,method,message,disabled)=>$("<button>").attr("type","button").addClass("btn btn-default mr-2 mb-2").text(__(label)).prop("disabled",disabled).appendTo(conn).on("click",()=>frappe.confirm(__(message),async()=>{try{await rpc(method);await again();}catch(e){}}));
     action("Enable Test Calling","enable_test_voice","Enable calling only to the authorized test number?",s.voice_enabled||!s.voice_configured);
+    $("<button>").attr("type","button").addClass("btn btn-primary mr-2 mb-2").text(__("Enable Live Calling")).prop("disabled",!s.voice_enabled||s.live_calls||!s.voice_configured).appendTo(conn).on("click",()=>frappe.confirm(__("Enable real incoming and outgoing calls for assigned agents? Twilio charges may apply. Confirm authorized business use and finish any active tests first."),async()=>{try{await rpc("enable_live_voice",{confirm:"ENABLE LIVE CALLING"});await again();}catch(e){}}));
     action("Disable Calling","disable_voice","Disable voice access? Ensure no calls are active.",!s.voice_enabled);
     $("<button>").attr("type","button").addClass("btn btn-default mb-2").text(__("Refresh Status")).appendTo(conn).on("click",()=>again().catch(()=>frappe.msgprint(__("Unable to load configuration."))));
     await Promise.all(["numbers","agents"].map(key=>assignmentPanel(key,panel(frm,key))));

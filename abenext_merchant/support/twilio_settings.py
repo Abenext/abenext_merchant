@@ -1,5 +1,5 @@
 """Desk-only Twilio configuration. Private files retain existing runtime format.
-No live activation, outbound messages or provider mutations from these endpoints.
+Live calling requires explicit manager activation and fresh provider checks. No calls or messages are initiated by configuration endpoints.
 """
 import json
 import os
@@ -135,13 +135,27 @@ def disable_voice():
 @frappe.whitelist(methods=["POST"])
 def enable_test_voice():
     require_manager()
+    return _enable_voice(live=False)
+
+@frappe.whitelist(methods=["POST"])
+def enable_live_voice(confirm=None):
+    require_manager()
+    if confirm != "ENABLE LIVE CALLING":
+        frappe.throw("Explicit live calling confirmation required.")
+    return _enable_voice(live=True)
+
+def _enable_voice(live=False):
     with frappe.cache().lock("abenext-twilio-config", timeout=120, blocking_timeout=5):
         v=read_private("voice.json")
         p=load_config(frappe.get_site_path("private"))
         if not v.get("test_destinations") or not any(a.get("enabled") is True and a.get("numbers") and (a.get("incoming") or a.get("outgoing")) for a in v.get("agents",{}).values()) or not verify(p).get("voice_capable"):
             frappe.throw("Complete verified voice configuration first.")
-        if v.get("live_calls") is True:
+        if not live and v.get("live_calls") is True:
             frappe.throw("Disable live voice before switching to test mode.")
+        if live and v.get("enabled") is not True:
+            frappe.throw("Enable and verify test calling before live activation.")
+        if live and any(v.get(k) is True for k in ("conference_incoming_enabled","queue_dispatch_enabled","conference_outgoing_enabled")):
+            frappe.throw("Live activation currently supports direct calls only. Review conference configuration first.")
         # Existing configs must pass the same credential and callback checks.
         from twilio.rest import Client
         from twilio.http.http_client import TwilioHttpClient
@@ -153,6 +167,10 @@ def enable_test_voice():
             if app.account_sid!=p["account_sid"] or app.voice_url!=base+"/api/method/abenext_merchant.support.voice_webhooks.outgoing" or app.voice_method!="POST":
                 raise ValueError("Outgoing callback mismatch")
             provider_client=Client(p["account_sid"],p["auth_token"],http_client=TwilioHttpClient(timeout=15))
+            if live:
+                account=provider_client.api.accounts(p["account_sid"]).fetch()
+                if account.sid!=p["account_sid"] or account.status!="active" or account.type!="Full":
+                    raise ValueError("Full active Twilio account required")
             candidates=dict(v.get("business_numbers",{}))
             candidates[p["business_number"]]=p["phone_number_sid"]
             assigned={n for a in v.get("agents",{}).values() if a.get("enabled") is True for n in a.get("numbers",[])}
@@ -161,12 +179,12 @@ def enable_test_voice():
                 if number.account_sid!=p["account_sid"] or number.phone_number!=n or not number.capabilities.get("voice") or number.voice_url!=base+"/api/method/abenext_merchant.support.voice_webhooks.incoming" or number.voice_method!="POST" or number.voice_application_sid:
                     raise ValueError("Incoming callback mismatch")
         except Exception:
-            frappe.throw("Verify TwiML application and phone number POST webhook URLs in Twilio first.")
+            frappe.throw("Verify active Twilio account, credentials and both POST webhook URLs first. Live mode requires a full (non-trial) account.")
         if any(not NUMBER.fullmatch(n) for n in v["test_destinations"]):
             frappe.throw("Invalid test allowlist.")
-        v.update(enabled=True,live_calls=False,public_base_url=base,conference_incoming_enabled=False,queue_dispatch_enabled=False,conference_outgoing_enabled=False)
+        v.update(enabled=True,live_calls=live,public_base_url=base,conference_incoming_enabled=False,queue_dispatch_enabled=False,conference_outgoing_enabled=False)
         write_private("voice.json",v)
-    return {"enabled":True,"live_calls":False}
+    return {"enabled":True,"live_calls":live}
 
 @frappe.whitelist(methods=["POST"])
 def save_whatsapp(number, messaging_service_sid=""):
