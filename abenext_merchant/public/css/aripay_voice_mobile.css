@@ -103,3 +103,16 @@
 .aripay-mobile-dialer .abenext-inline-keypad .btn small{font-size:9px;letter-spacing:1px}
 .aripay-mobile-dialer .modal-footer .standard-actions .btn{width:auto!important;min-width:0}
 .abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px}
+
+/* One context-sensitive, full-width call action. */
+.aripay-mobile-dialer .modal-footer .abenext-call-actions{display:flex!important;flex:1 1 100%;width:100%!important;min-width:0;gap:0;margin:0}
+.aripay-mobile-dialer .modal-footer .abenext-call-actions .abenext-main-call,
+.aripay-mobile-dialer .modal-footer .abenext-call-actions .abenext-end-call{flex:1 1 100%;width:100%!important;max-width:none;min-width:0;margin:0!important;justify-content:center}
+.aripay-mobile-dialer .modal-footer .abenext-action-hidden{display:none!important}
+.aripay-mobile-dialer .modal-footer .abenext-end-call:not(.abenext-action-hidden){background:#c92b45;color:white;border-color:#c92b45}
+.aripay-mobile-dialer .abenext-inline-keypad{max-width:none;width:100%}
+.aripay-mobile-dialer .abenext-keypad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.aripay-mobile-dialer .abenext-keypad-grid .btn{width:100%;min-width:0;min-height:42px!important;padding:5px 8px;line-height:1.15}
+.aripay-mobile-dialer .abenext-keypad-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:7px 0}
+.aripay-mobile-dialer .abenext-keypad-actions .btn{width:100%;min-width:0;min-height:34px;font-size:12px}
+.aripay-mobile-dialer .abenext-keypad-hint{display:block;text-align:center;font-size:10px;line-height:1.3}

@@ -192,8 +192,9 @@
       tools.find("[data-action=record]").prop("disabled",!!call&&!live);
       tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
     }
-    dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call);
-    dialog.get_primary_btn().prop("disabled",!!call||dialing);
+    dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call).toggleClass("abenext-action-hidden",!call);
+    dialog.get_primary_btn().prop("disabled",!!call||dialing).toggleClass("abenext-action-hidden",!!call);
+    dialog.$wrapper.toggleClass("abenext-call-active",!!call);
     // Do not permit destination changes while a call is in progress.
     dialog.fields_dict.destination.$input?.prop("readonly",!!call||dialing);
     dialog.fields_dict.caller_id.$input?.prop("disabled",!!call||dialing);
@@ -274,6 +275,8 @@
   function mountDialerFooter(){
     const primary=dialog.get_primary_btn();
     if(!primary?.length)return;
+    primary.addClass("abenext-main-call");
+    primary.parent().addClass("abenext-call-actions");
     if(!primary.find("svg").length)primary.empty().append($(dialerIcon("phone")),$("<span>").text(__("Call")));
     if(!dialog.$wrapper.find(".abenext-end-call").length)$("<button>").attr("type","button").addClass("btn abenext-end-call").append($(dialerIcon("end")),$("<span>").text(__("End Call"))).insertBefore(primary).on("click",()=>{if(call)call.disconnect();});
   }
@@ -553,7 +556,7 @@
   }
   function renderKeypad(root) {
     root.empty();
-    const grid=$("<div>").css({display:"grid",gridTemplateColumns:"repeat(3,minmax(0,1fr))",gap:"8px"}).appendTo(root);
+    const grid=$("<div>").addClass("abenext-keypad-grid").appendTo(root);
     for(const [digit,letters] of [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]]){
       const button=$("<button>").attr({type:"button","aria-label":"Key "+digit}).addClass("btn btn-default").css({minHeight:"48px",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center"}).appendTo(grid);
       $("<strong>").css("fontSize","20px").text(digit).appendTo(button);
@@ -565,11 +568,11 @@
         }else if(!dialing)dialog.set_value("destination",(dialog.get_value("destination")||"")+digit);
       });
     }
-    const actions=$("<div>").addClass("mt-2").css({display:"flex",gap:"8px"}).appendTo(root);
+    const actions=$("<div>").addClass("abenext-keypad-actions").appendTo(root);
     for(const [label,fn] of [["+",v=>v.startsWith("+")?v:"+"+v],["Backspace",v=>v.slice(0,-1)],["Clear",()=> ""]]){
       $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(label).appendTo(actions).on("click",()=>{if(!call&&!dialing)dialog.set_value("destination",fn(dialog.get_value("destination")||""));});
     }
-    $("<small>").addClass("text-muted").text("During a connected call, keypad sends DTMF tones for phone menus.").appendTo(root);
+    $("<small>").addClass("text-muted abenext-keypad-hint").text("During a connected call, keypad sends DTMF tones for phone menus.").appendTo(root);
   }
   async function audioDevices(){
     if(!device?.audio)return frappe.msgprint("Enable calling first.");
