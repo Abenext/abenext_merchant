@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from abenext_merchant.support.inbox import open_store
 from abenext_merchant.support.call_signals import audio_sdp,claim,result,normalize,store,view
 from abenext_merchant.support.calling import interpret
@@ -30,13 +32,54 @@ class CallSignalsTest(unittest.TestCase):
 
     def test_three_users_and_slot_release(self):
         for i in range(3):
-            self.assertTrue(claim(self.db,str(i)*32,"M",PHONE,NUMBER,str(i),SDP,100)[0])
+            self.assertTrue(claim(self.db,str(i)*32,"M"+str(i),PHONE,NUMBER+str(i),str(i),SDP,100)[0])
         with self.assertRaises(ValueError):
             claim(self.db,"3"*32,"M",PHONE,NUMBER,"3",SDP,101)
         result(self.db,"1"*32,"ended")
         self.assertTrue(claim(self.db,"3"*32,"M",PHONE,NUMBER,"3",SDP,102)[0])
         self.assertEqual(view(self.db,"0"*32,"0",102)["state"],"starting")
         self.assertEqual(view(self.db,"2"*32,"2",102)["state"],"starting")
+
+    def test_parallel_claims_on_separate_connections(self):
+        from abenext_merchant.support.call_signals import initialize
+        initialize(self.db)
+        barrier=Barrier(4)
+        def attempt(i):
+            db=open_store(self.tmp.name)
+            try:
+                barrier.wait(timeout=10)
+                try:
+                    return claim(db,str(i)*32,"M"+str(i),PHONE,NUMBER+str(i),str(i),SDP,100)[0]
+                except ValueError:
+                    return False
+            finally:
+                db.close()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results=list(pool.map(attempt,range(4)))
+        self.assertEqual(results.count(True),3)
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM test_calls").fetchone()[0],3)
+
+    def test_legacy_index_migrates_without_deleting_existing_call(self):
+        from abenext_merchant.support.call_signals import initialize
+        initialize(self.db)
+        claim(self.db,KEY,"M",PHONE,NUMBER,"agent",SDP,100)
+        with self.db:
+            self.db.execute("CREATE UNIQUE INDEX one_active_test_call ON test_calls(phone_id) WHERE state IN ('starting','requested','uncertain','ending')")
+        initialize(self.db)
+        self.assertTrue(claim(self.db,"b"*32,"M2",PHONE,NUMBER+"1","agent2",SDP,101)[0])
+        self.assertEqual(view(self.db,KEY,"agent",102)["state"],"starting")
+
+    def test_signals_do_not_bind_unrelated_pending_calls(self):
+        claim(self.db,KEY,"M",PHONE,NUMBER,"agent",SDP,100)
+        claim(self.db,"b"*32,"M",PHONE,NUMBER,"agent2",SDP,100)
+        event={"event":"connect","session":{"sdp_type":"answer","sdp":SDP}}
+        signals=normalize(self.payload(dict(event,biz_opaque_callback_data=None)),PHONE)
+        store(self.db,signals,101)
+        self.assertIsNone(view(self.db,KEY,"agent",102)["provider_id"])
+        self.assertIsNone(view(self.db,"b"*32,"agent2",102)["provider_id"])
+        store(self.db,normalize(self.payload(event),PHONE),102)
+        self.assertEqual(view(self.db,KEY,"agent",103)["provider_id"],PROVIDER)
+        self.assertIsNone(view(self.db,"b"*32,"agent2",103)["provider_id"])
 
     def payload(self,event):
         return {"entry":[{"changes":[{"field":"calls","value":{"metadata":{"phone_number_id":PHONE},
