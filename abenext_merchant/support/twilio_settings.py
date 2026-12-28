@@ -391,3 +391,56 @@ def save_whatsapp_voice_assignments(users,recipients):
         w.update(voice_test_agents=list(dict.fromkeys(users)),voice_test_recipients=list(dict.fromkeys(recipients)))
         write_private("whatsapp.json",w)
     return whatsapp_voice_snapshot()
+
+
+WHATSAPP_FLAGS={
+    "chat":"merchant_twilio_whatsapp_chat_pilot_enabled",
+    "voice":"merchant_twilio_whatsapp_voice_pilot_enabled",
+    "media":"merchant_twilio_whatsapp_media_enabled",
+    "outgoing_media":"merchant_twilio_whatsapp_outgoing_media_enabled",
+    "recording":"merchant_twilio_whatsapp_recording_enabled",
+}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_activation_status():
+    require_manager()
+    return {"flags":{k:frappe.conf.get(v) in (1,"1",True) for k,v in WHATSAPP_FLAGS.items()},
+        "routing":"first_available","mode":"authorized_test_only",
+        "chat_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_chat.message",
+        "voice_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_voice.incoming"}
+
+@frappe.whitelist(methods=["POST"])
+def save_whatsapp_activation(flags,confirm=None):
+    """Persist manager preferences only; site flags remain deployment safety gates."""
+    require_manager()
+    if isinstance(flags,str):
+        flags=frappe.parse_json(flags)
+    if not isinstance(flags,dict) or set(flags)!=set(WHATSAPP_FLAGS) or any(type(v) is not bool for v in flags.values()):
+        frappe.throw("Invalid WhatsApp feature selection.")
+    if confirm!="SAVE TEST PREFERENCES":
+        frappe.throw("Explicit test preference confirmation required.")
+    if (flags["media"] and not flags["chat"]) or (flags["outgoing_media"] and not flags["media"]) or (flags["recording"] and not flags["outgoing_media"]):
+        frappe.throw("Enable prerequisite features first.")
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        w=read_private("whatsapp.json")
+        if not w.get("sender_sid"):
+            frappe.throw("Save the verified WhatsApp sender first.")
+        if any(flags.values()):
+            from .twilio_whatsapp_sender import inspect
+            provider=load_config(frappe.get_site_path("private"))
+            check=inspect(provider,w.get("number"),w.get("sender_sid"))
+            if not check["verified"]:
+                frappe.throw("WhatsApp sender is not verified online.")
+            if flags["voice"] and not check["voice_application_configured"]:
+                frappe.throw("Configure the WhatsApp voice application at Twilio first.")
+        w["requested_test_features"]=flags
+        write_private("whatsapp.json",w)
+    return {"saved":True,"requested":flags,"effective":whatsapp_activation_status()["flags"],
+        "requires_deployment_review":True}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_activation_preferences():
+    require_manager()
+    data=whatsapp_activation_status()
+    data["requested"]=read_private("whatsapp.json").get("requested_test_features",{})
+    return data
