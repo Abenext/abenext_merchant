@@ -7,7 +7,7 @@ from .chat_store import opted_out
 from .inbox import open_store
 from .call_signals import result,renew_lease,audio_sdp
 from .incoming_calls import get_offer,reserve,transition,reserve_reject,initialize,pending_call
-from .chat_store import registered_number
+from .chat_store import call_test_recipients
 
 
 def context(merchant,recipient):
@@ -120,26 +120,26 @@ def pending():
     flags=("chat","calling_check","call_signaling","call_browser","call_incoming","ingress","worker")
     if not all(_enabled("merchant_whatsapp_"+key+"_enabled") for key in flags):
         return {"call":None}
-    test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
+    tests=call_test_recipients(frappe.conf)
     phone=str(frappe.conf.get("merchant_whatsapp_phone_number_id") or "")
-    if not test or not phone:
+    if not tests or not phone:
         return {"call":None}
     db=_db()
     try:
-        item=pending_call(db,phone,test)
-        if not item:
-            return {"call":None}
-        if opted_out(db,item["merchant"],phone,test):
-            return {"call":None}
-        try:
-            doc=frappe.get_doc("Master Data",item["merchant"])
-            doc.check_permission("read")
-        except Exception:
-            return {"call":None}
-        customer=(doc.get("business_dba") or doc.get("corporate_name") or
-                  " ".join(x for x in (doc.get("first_name"),doc.get("last_name")) if x) or doc.name)
-        return {"call":{"id":item["id"],"expires":item["expires"],
-                        "merchant":item["merchant"],"recipient":test,
-                        "customer_name":customer}}
+        for test in sorted(tests):
+            item=pending_call(db,phone,test)
+            if not item or opted_out(db,item["merchant"],phone,test):
+                continue
+            try:
+                doc=frappe.get_doc("Master Data",item["merchant"])
+                doc.check_permission("read")
+            except Exception:
+                continue
+            customer=(doc.get("business_dba") or doc.get("corporate_name") or
+                      " ".join(x for x in (doc.get("first_name"),doc.get("last_name")) if x) or doc.name)
+            return {"call":{"id":item["id"],"expires":item["expires"],
+                            "merchant":item["merchant"],"recipient":test,
+                            "customer_name":customer}}
+        return {"call":None}
     finally:
         db.close()
