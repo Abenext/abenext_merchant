@@ -4,30 +4,36 @@
   let button, badge, busy=false, started=false, dialog;
   const rpc=(method,args={})=>frappe.call({method:api+method,args,type:"POST",quiet:true}).then(r=>r.message||{});
   const twilio=(method,args={})=>frappe.call({method:"abenext_merchant.support.twilio_whatsapp_chat."+method,args,type:"POST",quiet:true}).then(r=>r.message||{});
+  const chatEvent="abenext_twilio_whatsapp_changed";
+  let activePilotRefresh=null;
   async function pilotChat(item){
     const pane=new frappe.ui.Dialog({title:__("WhatsApp Chat — Twilio Test"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"},{fieldname:"reply",label:__("Reply"),fieldtype:"Small Text"}]});
     const root=pane.fields_dict.body.$wrapper;
     $("<div>").addClass("font-weight-bold mb-2").text(item.merchant+" · "+item.recipient).appendTo(root);
     const note=$("<p>").addClass("text-muted").appendTo(root);
     const list=$("<div>").css({maxHeight:"48vh",overflowY:"auto"}).appendTo(root);
-    let busy=false,closed=false,timer;
+    let busy=false,closed=false,timer,dirty=false;
     async function refresh(){
-      if(closed||busy)return;
-      busy=true;
+      if(closed)return;
+      if(busy){dirty=true;return;}
+      busy=true;dirty=false;
       clearTimeout(timer);
       try{
         const data=await twilio("history",{merchant:item.merchant});
         if(closed)return;
+        const nearBottom=list[0].scrollHeight-list[0].scrollTop-list[0].clientHeight<80;
+        const oldTop=list[0].scrollTop;
         list.empty();
         for(const m of data.messages||[]){
           const row=$("<div>").addClass("border rounded p-2 mb-2").css({marginLeft:m.direction==="Sent"?"15%":"0",marginRight:m.direction==="Sent"?"0":"15%",background:m.direction==="Sent"?"var(--subtle-fg)":"transparent"}).appendTo(list);
           $("<small>").addClass("text-muted").text(m.direction+" · "+m.status+" · "+new Date(m.timestamp*1000).toLocaleString()).appendTo(row);
           $("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(m.body||"").appendTo(row);
         }
+        if(nearBottom)list.scrollTop(list[0].scrollHeight);else list.scrollTop(oldTop);
         note.text(data.can_send?__("Customer service window open"):__("Reply unavailable: customer must message first, opt-out and permissions apply."));
         if(data.can_send)pane.enable_primary_action();else pane.disable_primary_action();
       }catch(e){note.text(__("Chat status unavailable"));pane.disable_primary_action();}
-      finally{busy=false;if(!closed)timer=setTimeout(refresh,15000);}
+      finally{busy=false;if(!closed)timer=setTimeout(refresh,dirty?100:15000); }
     }
     pane.set_primary_action(__("Send"),async()=>{
       if(busy||closed)return;
@@ -42,7 +48,8 @@
       }catch(e){frappe.msgprint(__("Send not confirmed. Check history before retrying."));}
       finally{busy=false;refresh();}
     });
-    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);});
+    activePilotRefresh=refresh;
+    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);if(activePilotRefresh===refresh)activePilotRefresh=null;});
     pane.show();pane.disable_primary_action();refresh();
   }
   function makeButton(){
@@ -115,5 +122,12 @@
   frappe.after_ajax(()=>{
     if(started||!frappe.session||frappe.session.user==="Guest")return;
     started=true;poll();window.setInterval(poll,60000);
+    if(frappe.realtime?.on)frappe.realtime.on(chatEvent,event=>{
+      if(activePilotRefresh)activePilotRefresh();
+      if(event?.kind==="incoming"&&!activePilotRefresh){
+        frappe.show_alert({message:__("New WhatsApp message"),indicator:"green"});
+        poll();
+      }
+    });
   });
 })();
