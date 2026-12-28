@@ -65,7 +65,7 @@ def status():
         "messaging_service_sid":w.get("messaging_service_sid",""),
         "voice_configured": bool(v), "voice_enabled": v.get("enabled") is True,
         "live_calls": v.get("live_calls") is True, "whatsapp_configured": bool(w),
-        "whatsapp_number": w.get("number",""), "whatsapp_sender_sid": w.get("sender_sid",""), "whatsapp_transport": "not_implemented",
+        "whatsapp_number": w.get("number",""), "whatsapp_sender_sid": w.get("sender_sid",""), "whatsapp_test_user": w.get("test_user",""), "whatsapp_test_recipient": w.get("test_recipient",""), "whatsapp_transport": "not_implemented",
         "incoming_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.incoming",
         "outgoing_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.outgoing"}
 
@@ -187,10 +187,16 @@ def _enable_voice(live=False):
     return {"enabled":True,"live_calls":live}
 
 @frappe.whitelist(methods=["POST"])
-def save_whatsapp(number, messaging_service_sid="", sender_sid=""):
+def save_whatsapp(number, messaging_service_sid="", sender_sid="", test_user="", test_recipient=""):
     require_manager()
     if not NUMBER.fullmatch(number or "") or (messaging_service_sid and not re.fullmatch(r"MG[0-9a-fA-F]{32}", messaging_service_sid)):
         frappe.throw("Invalid WhatsApp number or Messaging Service SID.")
+    if frappe.conf.get("merchant_twilio_whatsapp_chat_pilot_enabled") in (1,"1",True):
+        frappe.throw("Disable chat pilot before editing sender settings.")
+    if bool(test_user) != bool(test_recipient):
+        frappe.throw("Select both test user and recipient, or leave both blank.")
+    if test_user and (test_user=="Guest" or not NUMBER.fullmatch(test_recipient) or test_recipient==number or not frappe.db.exists("User",{"name":test_user,"enabled":1,"user_type":"System User"})):
+        frappe.throw("Invalid pilot user or recipient.")
     from .twilio_whatsapp_sender import inspect, SENDER
     if not SENDER.fullmatch(sender_sid or ""):
         frappe.throw("Enter the registered WhatsApp Sender SID (XE...).")
@@ -200,7 +206,7 @@ def save_whatsapp(number, messaging_service_sid="", sender_sid=""):
         if not result["verified"]:
             frappe.throw("WhatsApp sender verification failed: " + result["status"])
         write_private("whatsapp.json",dict(number=number,sender_sid=sender_sid,
-            messaging_service_sid=messaging_service_sid,enabled=False))
+            messaging_service_sid=messaging_service_sid,test_user=test_user,test_recipient=test_recipient,enabled=False))
     return {"saved":True,"enabled":False,"transport":"not_implemented",**result}
 
 @frappe.whitelist(methods=["POST"])
