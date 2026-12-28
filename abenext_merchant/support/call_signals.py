@@ -12,6 +12,7 @@ from .routing import contact_key, event_key
 
 ACTIVE=("starting","requested","uncertain","ending")
 MAX_SDP=32000
+MAX_ACTIVE_CALLS=3
 
 
 def call_id(value):
@@ -40,13 +41,34 @@ def initialize(db):
           recipient TEXT NOT NULL, actor TEXT NOT NULL, offer_hash TEXT NOT NULL,
           created INTEGER NOT NULL, state TEXT NOT NULL, provider_id TEXT
         )""")
-        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS one_active_test_call
+        # Replace the legacy single-call index without deleting existing sessions.
+        db.execute("DROP INDEX IF EXISTS one_active_test_call")
+        db.execute("""CREATE INDEX IF NOT EXISTS active_test_calls_by_phone
           ON test_calls(phone_id) WHERE state IN ('starting','requested','uncertain','ending')""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS cap_active_test_calls_insert
+          BEFORE INSERT ON test_calls WHEN NEW.state IN ('starting','requested','uncertain','ending')
+          BEGIN
+            SELECT RAISE(ABORT,'Call capacity reached') WHERE
+              (SELECT COUNT(*) FROM test_calls WHERE phone_id=NEW.phone_id
+               AND state IN ('starting','requested','uncertain','ending')) >= 3;
+            SELECT RAISE(ABORT,'User already has an active call') WHERE EXISTS
+              (SELECT 1 FROM test_calls WHERE phone_id=NEW.phone_id AND actor=NEW.actor
+               AND state IN ('starting','requested','uncertain','ending'));
+          END""")
         db.execute("""CREATE TABLE IF NOT EXISTS call_signals (
           signal_id TEXT PRIMARY KEY, phone_id TEXT NOT NULL, recipient TEXT NOT NULL,
           provider_id TEXT NOT NULL, state TEXT NOT NULL, stamp INTEGER NOT NULL,
           received INTEGER NOT NULL, callback TEXT, answer TEXT
         )""")
+
+
+def check_capacity(db,phone,actor):
+    rows=db.execute("""SELECT actor FROM test_calls WHERE phone_id=?
+        AND state IN ('starting','requested','uncertain','ending')""",(phone,)).fetchall()
+    if any(row[0]==actor for row in rows):
+        raise ValueError("User already has an active call")
+    if len(rows)>=MAX_ACTIVE_CALLS:
+        raise ValueError("All three call slots are occupied")
 
 
 def claim(db,request,merchant,phone,recipient,actor,offer,now=None):
@@ -55,6 +77,7 @@ def claim(db,request,merchant,phone,recipient,actor,offer,now=None):
     initialize(db)
     now=int(time.time()) if now is None else now
     digest=hashlib.sha256(offer.encode()).hexdigest()
+    db.execute("BEGIN IMMEDIATE")
     with db:
         existing=db.execute("""SELECT merchant,phone_id,recipient,actor,offer_hash,state
                                FROM test_calls WHERE request_id=?""",(request,)).fetchone()
@@ -62,8 +85,7 @@ def claim(db,request,merchant,phone,recipient,actor,offer,now=None):
             if existing[:5]!=(merchant,phone,recipient,actor,digest):
                 raise ValueError("Call request identity conflict")
             return False,existing[5]
-        if db.execute("SELECT 1 FROM test_calls WHERE phone_id=? AND state IN ('starting','requested','uncertain','ending')",(phone,)).fetchone():
-            raise ValueError("Another call requires termination or reconciliation")
+        check_capacity(db,phone,actor)
         db.execute("INSERT INTO test_calls VALUES(?,?,?,?,?,?,?,'starting',NULL)",
                    (request,merchant,phone,recipient,actor,digest,now))
     return True,"starting"
@@ -127,8 +149,8 @@ def store(db,signals,now=None):
             row=db.execute("""SELECT request_id,provider_id FROM test_calls
               WHERE phone_id=? AND recipient=? AND created<=? AND created>=?
               AND (provider_id=? OR (provider_id IS NULL AND request_id=?)
-                   OR (provider_id IS NULL AND state='starting'))
-              ORDER BY created DESC LIMIT 1""",
+                   )
+              ORDER BY (provider_id IS NOT NULL) DESC, created DESC LIMIT 1""",
                 (s["phone_id"],s["recipient"],s["stamp"],now-900,s["provider_id"],s["callback"])).fetchone()
             if not row:
                 continue
