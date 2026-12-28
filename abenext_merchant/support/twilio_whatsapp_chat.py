@@ -162,12 +162,17 @@ def message_status(**kwargs):
     return xml()
 
 
-def transport(c,channel,body):
+def transport(c,channel,body,media_url=None):
     # No retries; a timeout or malformed response leaves an unresolved durable hold.
     auth=base64.b64encode((c["account_sid"]+":"+c["auth_token"]).encode()).decode()
-    data=urlencode({"From":p.channel_address(channel,c["business_number"]),
-        "To":p.channel_address(channel,c["test_recipient"]),"Body":body,
-        "StatusCallback":p.callback(c,"message_status")}).encode()
+    fields={"From":p.channel_address(channel,c["business_number"]),
+        "To":p.channel_address(channel,c["test_recipient"]),
+        "StatusCallback":p.callback(c,"message_status")}
+    if media_url:
+        fields["MediaUrl"]=media_url
+    else:
+        fields["Body"]=body
+    data=urlencode(fields).encode()
     req=Request("https://api.twilio.com/2010-04-01/Accounts/"+c["account_sid"]+"/Messages.json",
                 data=data,headers={"Authorization":"Basic "+auth,
                 "Content-Type":"application/x-www-form-urlencoded","Accept":"application/json"})
@@ -221,6 +226,8 @@ def history(merchant):
         data=p.history(db,c,merchant,"whatsapp")
         data["can_send"]=p.can_send(db,c,merchant,"whatsapp") and binding(c,frappe.session.user,True)==merchant
         data["attachments"]=media.attachments(db,c,merchant,"whatsapp") if media_enabled() else []
+        data["can_send_media"]=data["can_send"] and outgoing_media_enabled()
+        data["can_record"]=data["can_send_media"] and recording_enabled()
         return data
 
 
@@ -238,3 +245,91 @@ def download_media(merchant,message_id,media_id):
     return Response(data,content_type="application/octet-stream",headers={
         "Content-Disposition":"attachment; filename=whatsapp"+media.MIME[mime],
         "X-Content-Type-Options":"nosniff","Cache-Control":"private, no-store"})
+
+
+def outgoing_media_enabled():
+    return media_enabled() and frappe.conf.get("merchant_twilio_whatsapp_outgoing_media_enabled") in (1,"1",True)
+
+def recording_enabled():
+    return frappe.conf.get("merchant_twilio_whatsapp_recording_enabled") in (1,"1",True)
+
+@frappe.whitelist(methods=["POST"])
+def send_media(merchant,request_id,voice_note="0"):
+    import hashlib
+    from . import twilio_whatsapp_upload as upload
+    from .media_api import valid_content,scan
+    if not outgoing_media_enabled():
+        frappe.throw("Outgoing attachments disabled",frappe.PermissionError)
+    c=context(merchant,"whatsapp",True)
+    if not p.REQUEST.fullmatch(request_id or ""):
+        frappe.throw("Invalid request ID")
+    file=frappe.request.files.get("file")
+    if not file:
+        frappe.throw("Attachment required")
+    mime=str(file.mimetype or "").split(";")[0].lower()
+    data=file.stream.read(upload.MAX_BYTES+1)
+    try:
+        if str(voice_note)=="1":
+            if not recording_enabled():
+                raise ValueError("Recording disabled")
+            from .voice import normalize_recording
+            data=normalize_recording(data,mime,scan)
+            mime="audio/ogg"
+        if not valid_content(data,mime):
+            raise ValueError("Invalid attachment")
+        if mime.startswith("image/") and len(data)>5*1024*1024:
+            raise ValueError("Image too large")
+        scan(data)
+    except ValueError:
+        frappe.throw("Attachment format, size or security check failed")
+    description="[Attachment: "+mime+"; "+hashlib.sha256(data).hexdigest()+"]"
+    with p.store(private()) as db:
+        new,state=p.claim_message(db,c,merchant,frappe.session.user,"whatsapp",description,request_id)
+        if not new:
+            return {"status":state,"duplicate":True}
+        try:
+            token=upload.stage(db,c,merchant,request_id,mime,data)
+        except Exception:
+            p.finish_message(db,c,request_id,"rejected")
+            return {"status":"rejected","duplicate":False}
+        url=c["public_origin"]+"/api/method/abenext_merchant.support.twilio_whatsapp_chat.fetch_staged_media?"+urlencode({"token":token})
+        state,sid=transport(c,"whatsapp",None,media_url=url)
+        p.finish_message(db,c,request_id,state,sid)
+    notify_chat(c,merchant,"outgoing")
+    return {"status":state,"duplicate":False}
+
+@frappe.whitelist(allow_guest=True,methods=["GET","HEAD"])
+def fetch_staged_media(token=None):
+    from . import twilio_whatsapp_upload as upload
+    if not outgoing_media_enabled() or not enabled("whatsapp"):
+        return Response(status=404)
+    try:
+        c=config()
+        if not p.configured(c,"whatsapp"):
+            return Response(status=404)
+        merchant=binding(c,c["test_user"],True)
+        if not merchant:
+            return Response(status=404)
+        with p.store(private()) as db:
+            row=upload.retrieve(db,c,token,merchant)
+        if not row or row[0] not in media.MIME:
+            return Response(status=404)
+        mime,data=row
+        return Response(data if frappe.request.method!="HEAD" else b"",content_type=mime,headers={
+            "Content-Length":str(len(data)), "Cache-Control":"private, no-store",
+            "Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff",
+            "Content-Disposition":"attachment; filename=attachment"+media.MIME[mime]})
+    except Exception:
+        return Response(status=404)
+
+def purge_staged_media():
+    """Periodic cleanup; do not create a database on unconfigured sites."""
+    from . import twilio_whatsapp_upload as upload
+    from .twilio_provider import config_dir
+    try:
+        if not (config_dir(private())/"whatsapp-chat-pilot.sqlite3").is_file():
+            return
+    except (OSError,ValueError):
+        return
+    with p.store(private()) as db:
+        upload.purge(db)
