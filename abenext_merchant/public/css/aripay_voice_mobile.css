@@ -56,3 +56,14 @@
   #abenext-floating-dialer,#abenext-floating-whatsapp{transition:none!important}
   #abenext-floating-dialer svg,#abenext-floating-whatsapp svg{animation:none!important}
 }
+
+/* Compact, theme-aware dialer. */
+.aripay-mobile-dialer .modal-content{border-radius:18px;overflow:hidden}
+.aripay-mobile-dialer .modal-body{padding:18px}
+.aripay-mobile-dialer .abenext-dialer-summary{border:1px solid var(--border-color);border-radius:14px;background:var(--control-bg);margin-bottom:14px}
+.aripay-mobile-dialer .abenext-dialer-avatar{width:48px;height:48px;margin:0 auto 8px;border-radius:50%;display:grid;place-items:center;background:var(--card-bg,var(--fg-color));color:var(--text-color)}
+.aripay-mobile-dialer .abenext-dialer-status{display:inline-block;border-radius:20px;padding:5px 14px;margin:4px 0 8px;font-weight:600;background:var(--card-bg,var(--fg-color));color:var(--text-color)}
+.aripay-mobile-dialer .abenext-dialer-status.is-ready{background:#d9f7e8;color:#117b46}
+.aripay-mobile-dialer .modal-body .frappe-control[data-fieldtype="Button"]{display:inline-flex;width:auto;margin:4px}
+.aripay-mobile-dialer .modal-body .frappe-control[data-fieldtype="Button"] .btn{border:1px solid var(--border-color);border-radius:10px;padding:8px 12px}
+.aripay-mobile-dialer .modal-footer .btn-primary{min-width:140px;border-radius:12px}

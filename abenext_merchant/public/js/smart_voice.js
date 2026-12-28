@@ -159,9 +159,10 @@
     const elapsed=connectedAt?Math.floor((Date.now()-connectedAt)/1000):0;
     const duration=[Math.floor(elapsed/60),elapsed%60].map(x=>String(x).padStart(2,"0")).join(":");
     const header=$("<div>").css({textAlign:"center",padding:"16px 8px"}).appendTo(root);
-    $("<div>").css({width:"68px",height:"68px",borderRadius:"50%",background:"var(--control-bg)",display:"grid",placeItems:"center",margin:"0 auto 12px",fontSize:"26px"}).text("☎").appendTo(header);
-    $("<div>").css({fontSize:"22px",fontWeight:600}).text(number||"Smart Calling").appendTo(header);
-    $("<div>").addClass("text-muted").text(currentStatus+(connectedAt?" · "+duration:"")).appendTo(header);
+    header.addClass("abenext-dialer-summary");
+    $("<div>").addClass("abenext-dialer-avatar").html('<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9zM5 14v6h14v-6M9 20v-4h6v4"/></svg>').appendTo(header);
+    const state=$("<div>").addClass("abenext-dialer-status").toggleClass("is-ready",registered&&!call&&!dialing&&!busyElsewhere).text(currentStatus+(connectedAt?" · "+duration:"")).appendTo(header);
+    if(!callerInfo)$("<div>").addClass("text-muted").text("Agent: "+(frappe.boot?.user?.full_name||frappe.session.user)).appendTo(header);
     if(callerInfo){
       $("<div>").addClass("text-muted").text("Agent: "+(callerInfo.agent_name||callerInfo.agent)).appendTo(header);
       if(callerInfo.matches.length>1){
@@ -173,7 +174,6 @@
       if(selectedMerchant){
         $("<strong>").text(selectedMerchant.merchant||selectedMerchant.master_data).appendTo(header);
         $("<div>").text("MID: "+(selectedMerchant.mid||"—")).appendTo(header);
-        $("<div>").addClass("text-muted").text("Cell: "+(selectedMerchant.cell||"—")+" | Business: "+(selectedMerchant.business||"—")).appendTo(header);
         $("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2 mr-2").text("View Merchant").appendTo(header).on("click",()=>frappe.set_route("Form","Master Data",selectedMerchant.master_data));
         $("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text("Create Follow Up Task").appendTo(header).on("click",followUp);
       }else if(!callerInfo.matches.length)$("<div>").addClass("text-muted").text("Unknown merchant").appendTo(header);
@@ -340,7 +340,9 @@
       registered=false;clearReconnect();stopPresence();device=null;
     });
     dialog.set_df_property("caller_id", "options", data.numbers.join("\n"));
-    dialog.set_value("caller_id", data.numbers[0]);
+    await dialog.set_value("caller_id", data.numbers[0]);
+    dialog.set_df_property("caller_id","hidden",data.numbers.length===1);
+    dialog.fields_dict.caller_caption.$wrapper.empty().append($("<small>").addClass("text-muted").text(data.numbers.length===1?"Calling from "+data.numbers[0]:"Select your assigned calling number"));
     try { await device.register(); }
     catch (error) { registered=false;scheduleReconnect();throw error; }
     if(registered&&!call)status("Ready");
@@ -453,10 +455,8 @@
           pad.show();
         }},
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
-        {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1},
-        {fieldname:"enable", label:__("Enable Calling"), fieldtype:"Button", click: async () => {
-          try { await enable(); } catch (_) { frappe.msgprint(__("Voice setup or permission unavailable.")); }
-        }},
+        {fieldname:"caller_caption",fieldtype:"HTML"},
+        {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1,hidden:1},
         {fieldname:"recording_consent",label:__("I consent to automatic recording of eligible calls"),fieldtype:"Check",default:0,onchange:()=>{recordingConsent=Boolean(dialog.get_value("recording_consent"));}},
         {fieldname:"conference",label:__("Hold / Transfer"),fieldtype:"Button",click:async()=>{try{await conferenceControls();}catch(e){frappe.msgprint("Conference action unavailable.");}}},
         {fieldname:"notifications",label:__("Enable Call Notifications"),fieldtype:"Button",click:async()=>{
@@ -471,7 +471,11 @@
       primary_action_label: __("Call"),
       primary_action: async values => {
         if(navigator.onLine===false)return frappe.msgprint(__("Internet connection required for calling."));
-        if (!device || !registered || call || dialing) return frappe.msgprint(__("Enable calling first or end the active call."));
+        if(call||dialing)return frappe.msgprint(__("End the active call first."));
+        try{if(!registered)await enable();}catch(e){return frappe.msgprint(__("Calling unavailable. Check microphone permission and connection."));}
+        if(!device||!registered||call||dialing)return frappe.msgprint(__("Calling is connecting. Try again when Ready."));
+        values=dialog.get_values();
+        if(!values||!values.destination||!values.caller_id)return frappe.msgprint(__("Enter a customer number."));
         dialing=true;
         try {
           if (!await claimCall("outgoing")) {
@@ -489,9 +493,9 @@
     dialog.$wrapper.addClass("aripay-mobile-dialer");
     const input=dialog.fields_dict.destination.$input;
     if(input)input.attr({inputmode:"tel",autocomplete:"tel"});
-    if(!silent)dialog.show();
+    if(!silent){dialog.show();if(!registered){status("Connecting calling");enable().catch(()=>status("Microphone or calling connection unavailable"));}}
     rpc("voice_settings.branding").then(data=>{dialog.set_title(data.dialer_name);}).catch(()=>{});
-    dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"440px",marginLeft:"auto",marginRight:"auto"});
+    dialog.$wrapper.find(".modal-dialog").css({width:"calc(100% - 24px)",maxWidth:"540px",marginLeft:"auto",marginRight:"auto"});
     refreshHeader();
     if (merchant) rpc("voice_crm.merchant_numbers", {master_data:merchant}).then(data => {
       dialog.set_value("destination", data.cell || data.business || "");
@@ -502,9 +506,15 @@
     if(!opts.auto_register_calling||device)return;
     if(!navigator.permissions?.query)return;
     const permission=await navigator.permissions.query({name:"microphone"}).catch(()=>null);
-    if(permission?.state!=="granted")return;
+    if(permission?.state!=="granted"){
+      // Ask for microphone access on the first user gesture, not a hidden background prompt.
+      document.addEventListener("click",()=>{if(!device){open(null,true);enable().catch(()=>status("Microphone permission required"));}},{once:true});
+      return;
+    }
     open(null,true);
-    try{await enable();}catch(e){status("Enable Calling to reconnect");}
+    try{await enable();}catch(e){status("Calling unavailable — open dialer to retry");}
   }
+  window.addEventListener("pagehide",()=>{clearReconnect();if(device){try{device.destroy();}catch(e){}}});
+  window.addEventListener("pageshow",event=>{if(event.persisted)autoRegister().catch(()=>{});});
   window.aripaySmartVoice = {open,autoRegister};
 })();

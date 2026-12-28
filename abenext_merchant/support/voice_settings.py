@@ -30,7 +30,7 @@ def schema():
         {"fieldname":"record_incoming","label":"Record Incoming Calls","fieldtype":"Check","default":"1"},
         {"fieldname":"record_outgoing","label":"Record Outgoing Calls","fieldtype":"Check","default":"1"},
         {"fieldname":"recording_consent_announcement","label":"Recording Consent Announcement","fieldtype":"Small Text","default":"To agree to call recording, press one. To continue without recording, press two."},
-        {"fieldname":"auto_register_calling","label":"Automatically Register Calling","fieldtype":"Check","default":"0"},
+        {"fieldname":"auto_register_calling","label":"Automatically Register Calling","fieldtype":"Check","default":"1"},
         {"fieldname":"ringtone_file","label":"Incoming Ringtone MP3 (Public Audio)","fieldtype":"Attach"},
         {"fieldname":"ringtone_enabled","label":"Enable Incoming Ringtone","fieldtype":"Check","default":"1"},
         {"fieldname":"dialer_name","label":"Dialer Name","fieldtype":"Data","default":"Abenext Dialer","reqd":1},
