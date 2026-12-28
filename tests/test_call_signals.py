@@ -28,6 +28,16 @@ class CallSignalsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             claim(self.db,KEY,"M2",PHONE,NUMBER,"agent",SDP,100)
 
+    def test_three_users_and_slot_release(self):
+        for i in range(3):
+            self.assertTrue(claim(self.db,str(i)*32,"M",PHONE,NUMBER,str(i),SDP,100)[0])
+        with self.assertRaises(ValueError):
+            claim(self.db,"3"*32,"M",PHONE,NUMBER,"3",SDP,101)
+        result(self.db,"1"*32,"ended")
+        self.assertTrue(claim(self.db,"3"*32,"M",PHONE,NUMBER,"3",SDP,102)[0])
+        self.assertEqual(view(self.db,"0"*32,"0",102)["state"],"starting")
+        self.assertEqual(view(self.db,"2"*32,"2",102)["state"],"starting")
+
     def payload(self,event):
         return {"entry":[{"changes":[{"field":"calls","value":{"metadata":{"phone_number_id":PHONE},
             "calls":[dict({"id":PROVIDER,"direction":"BUSINESS_INITIATED","from":NUMBER,
