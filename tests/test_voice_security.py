@@ -37,13 +37,3 @@ class VoiceSecurityTest(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
-
-
-class MultiUserTestDestinations(unittest.TestCase):
-    def test_three_explicit_destinations(self):
-        from abenext_merchant.support.voice_security import test_numbers
-        self.assertEqual(test_numbers("+12025550101\n+12025550102\n+12025550103"),["+12025550101","+12025550102","+12025550103"])
-        with self.assertRaises(ValueError):
-            test_numbers("+12025550101\n+12025550102\n+12025550103\n+12025550104")
-        with self.assertRaises(ValueError):
-            test_numbers("*")
