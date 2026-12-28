@@ -12,7 +12,36 @@
     $("<div>").addClass("font-weight-bold mb-2").text(item.merchant+" · "+item.recipient).appendTo(root);
     const note=$("<p>").addClass("text-muted").appendTo(root);
     const list=$("<div>").css({maxHeight:"48vh",overflowY:"auto"}).appendTo(root);
-    let busy=false,closed=false,timer,dirty=false;
+    const attachments=$("<div>").addClass("mt-2").appendTo(root);
+    let busy=false,closed=false,timer,dirty=false,attachmentKey="";
+    function drawAttachments(items){
+      const key=JSON.stringify(items);
+      if(key===attachmentKey)return;
+      attachmentKey=key;attachments.empty();
+      if(!items.length)return;
+      $("<h6>").text(__("Received attachments")).appendTo(attachments);
+      for(const a of items){
+        const url="/api/method/abenext_merchant.support.twilio_whatsapp_chat.download_media?"+new URLSearchParams({merchant:item.merchant,message_id:a.message_id,media_id:a.media_id});
+        const row=$("<div>").addClass("border rounded p-2 mb-2").appendTo(attachments);
+        $("<span>").addClass("mr-2").text(a.mime).appendTo(row);
+        $("<a>").addClass("btn btn-default btn-xs mr-2").attr({href:url,download:"",rel:"noopener"}).text(__("Download")).appendTo(row);
+        if(!/^(image|audio|video)\//.test(a.mime))continue;
+        $("<button>").attr("type","button").addClass("btn btn-default btn-xs").text(__("Preview")).appendTo(row).on("click",async function(){
+          const control=$(this);control.prop("disabled",true);
+          try{
+            const response=await fetch(url,{credentials:"same-origin",cache:"no-store",redirect:"error"});
+            if(!response.ok)throw new Error("Unavailable");
+            const blob=await response.blob();
+            if(closed||!document.contains(row[0])||!blob.size||blob.size>10*1024*1024)throw new Error("Unavailable");
+            const src=URL.createObjectURL(new Blob([blob],{type:a.mime}));
+            mediaUrls.push(src);
+            const tag=a.mime.startsWith("image/")?"img":a.mime.startsWith("audio/")?"audio":"video";
+            $("<"+tag+">").attr({src,controls:true,alt:__("Attachment preview")}).css({display:"block",maxWidth:"100%",maxHeight:"240px",marginTop:"8px"}).appendTo(row);
+          }catch(e){control.prop("disabled",false);frappe.msgprint(__("Attachment unavailable or failed security checks."));}
+        });
+      }
+    }
+    const mediaUrls=[];
     async function refresh(){
       if(closed)return;
       if(busy){dirty=true;return;}
@@ -30,6 +59,7 @@
           $("<div>").css({whiteSpace:"pre-wrap",overflowWrap:"anywhere"}).text(m.body||"").appendTo(row);
         }
         if(nearBottom)list.scrollTop(list[0].scrollHeight);else list.scrollTop(oldTop);
+        drawAttachments(data.attachments||[]);
         note.text(data.can_send?__("Customer service window open"):__("Reply unavailable: customer must message first, opt-out and permissions apply."));
         if(data.can_send)pane.enable_primary_action();else pane.disable_primary_action();
       }catch(e){note.text(__("Chat status unavailable"));pane.disable_primary_action();}
@@ -49,7 +79,7 @@
       finally{busy=false;refresh();}
     });
     activePilotRefresh=refresh;
-    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);if(activePilotRefresh===refresh)activePilotRefresh=null;});
+    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);mediaUrls.forEach(url=>URL.revokeObjectURL(url));if(activePilotRefresh===refresh)activePilotRefresh=null;});
     pane.show();pane.disable_primary_action();refresh();
   }
   function makeButton(){
