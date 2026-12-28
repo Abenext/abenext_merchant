@@ -6,6 +6,61 @@
   const twilio=(method,args={})=>frappe.call({method:"abenext_merchant.support.twilio_whatsapp_chat."+method,args,type:"POST",quiet:true}).then(r=>r.message||{});
   const chatEvent="abenext_twilio_whatsapp_changed";
   let activePilotRefresh=null;
+  async function pilotCalls(item){
+    const pane=new frappe.ui.Dialog({title:__("WhatsApp Call History"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"}]});
+    const root=pane.fields_dict.body.$wrapper;
+    $("<button>").attr("type","button").addClass("btn btn-default btn-sm mb-2").text(__("Back to Inbox")).appendTo(root).on("click",()=>{pane.hide();open();});
+    $("<div>").addClass("font-weight-bold mb-2").text(item.merchant+" · "+item.recipient).appendTo(root);
+    const filters=$("<div>").addClass("d-flex flex-wrap mb-3").css("gap","6px").appendTo(root);
+    const note=$("<div>").addClass("small text-muted mb-2").attr("role","status").appendTo(root);
+    const list=$("<div>").css({maxHeight:"50vh",overflowY:"auto"}).appendTo(root);
+    let filter="all",rows=[],closed=false,pending=false,dirty=false,timer;
+    const buttons={};
+    const labels={completed:["Answered","#15803d"],"no-answer":["Missed","#b91c1c"],busy:["Busy","#b45309"],failed:["Failed","#b91c1c"],canceled:["Canceled","#64748b"],initiated:["Pending outcome","#64748b"],ringing:["Ringing","#64748b"],"in-progress":["In progress","#15803d"]};
+    const matches=(row,key)=>key==="all"||(key==="missed"?["no-answer","canceled"].includes(row.status):row.status===key);
+    function draw(){
+      list.empty();
+      for(const [key,button] of Object.entries(buttons)){
+        button.toggleClass("btn-primary",key===filter).toggleClass("btn-default",key!==filter).attr("aria-pressed",String(key===filter));
+        button.text(__(button.data("label"))+" ("+rows.filter(r=>matches(r,key)).length+")");
+      }
+      const visible=rows.filter(row=>matches(row,filter));
+      if(!visible.length){$("<p>").addClass("text-muted").text(__("No matching calls.")).appendTo(list);return;}
+      for(const row of visible){
+        const [label,color]=labels[row.status]||["Unknown","#64748b"];
+        const card=$("<div>").addClass("border rounded p-3 mb-2 d-flex align-items-center").css("gap","12px").appendTo(list);
+        $("<span>").css({color,fontSize:"22px"}).text(row.direction==="Outgoing"?"↗":"↙").appendTo(card);
+        const copy=$("<div>").css({flex:1,minWidth:0,overflowWrap:"anywhere"}).appendTo(card);
+        $("<strong>").text(item.recipient).appendTo(copy);
+        $("<div>").css({color,fontWeight:600}).text(__(label)).appendTo(copy);
+        $("<small>").addClass("text-muted d-block").text(__("Agent")+": "+(row.agent||"—")).appendTo(copy);
+        $("<small>").addClass("text-muted d-block").text(new Date(row.timestamp*1000).toLocaleString()).appendTo(copy);
+        const seconds=Number(row.duration);
+        const duration=row.duration!=null&&Number.isFinite(seconds)&&seconds>=0?Math.floor(seconds/60)+":"+String(Math.floor(seconds%60)).padStart(2,"0"):"—";
+        $("<strong>").text(duration).appendTo(card);
+      }
+    }
+    for(const [key,label] of [["all","All Calls"],["completed","Answered"],["missed","Missed"],["busy","Busy"],["failed","Failed"]]){
+      buttons[key]=$("<button>").attr("type","button").addClass("btn btn-sm").data("label",label).appendTo(filters).on("click",()=>{filter=key;draw();});
+    }
+    async function refresh(){
+      if(closed)return;
+      if(pending){dirty=true;return;}
+      pending=true;dirty=false;clearTimeout(timer);
+      try{
+        const data=await twilio("history",{merchant:item.merchant});
+        if(closed)return;
+        rows=Array.isArray(data.calls)?data.calls:[];
+        note.text(__("Latest 30 calls · provider outcome or pending verification"));
+        draw();
+      }catch(e){if(!closed){rows=[];draw();note.text(__("Call history unavailable."));}}
+      finally{pending=false;if(!closed)timer=setTimeout(refresh,dirty?100:15000);}
+    }
+    $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Refresh")).appendTo(filters).on("click",refresh);
+    activePilotRefresh=refresh;
+    pane.$wrapper.on("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);if(activePilotRefresh===refresh)activePilotRefresh=null;});
+    pane.show();draw();refresh();
+  }
   async function pilotChat(item){
     const pane=new frappe.ui.Dialog({title:__("WhatsApp Chat — Twilio Test"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"},{fieldname:"reply",label:__("Reply"),fieldtype:"Small Text"}]});
     const root=pane.fields_dict.body.$wrapper;
@@ -214,7 +269,8 @@
       const root=dialog.fields_dict.body.$wrapper;
       $("<p>").addClass("text-muted").text(__("Recent verified merchant conversations")).appendTo(root);
       if(pilot.allowed)$("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("Twilio Test Chat")+" · "+pilot.merchant+" · "+pilot.recipient).appendTo(root).on("click",()=>{dialog.hide();pilotChat(pilot);});
-      if(!(data.conversations||[]).length)$("<p>").text(__("No conversations available.")).appendTo(root);
+      if(pilot.allowed)$("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("WhatsApp Call History")).appendTo(root).on("click",()=>{dialog.hide();pilotCalls(pilot);});
+      if(!pilot.allowed&&!(data.conversations||[]).length)$("<p>").text(__("No conversations available.")).appendTo(root);
       for(const item of data.conversations||[]){
         $("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-2").text(item.merchant+" · +"+item.recipient+(item.unread?" ("+item.unread+" unread)":"")).appendTo(root).on("click",()=>chat(item));
       }
