@@ -185,6 +185,86 @@
       }
     });
   }
+  function whatsappFeatures(root){
+    const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
+    $("<h5>").text(__("WhatsApp Feature Settings")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Save requested test features here. Actual activation requires separate server review and deployment. No unrestricted live traffic is enabled by this panel.")).appendTo(box);
+    const rows=$("<div>").appendTo(box);
+    const details=$("<div>").addClass("small text-muted mt-2").appendTo(box);
+    const note=$("<div>").addClass("small mt-2").attr("role","status").appendTo(box);
+    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2 mt-2").text(__("Save Test Preferences")).prop("disabled",true).appendTo(box);
+    const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2").text(__("Refresh Activation Status")).appendTo(box);
+    const items=[["chat","WhatsApp Chat"],["voice","WhatsApp Voice Calling"],["media","Receive Multimedia"],["outgoing_media","Send Multimedia"],["recording","Voice Notes"]];
+    const controls={},effective={};
+    let busy=false,loaded=false;
+    for(const [key,label] of items){
+      const row=$("<div>").addClass("d-flex align-items-center border-bottom py-2").css("gap","12px").appendTo(rows);
+      const check=$("<input>").attr({type:"checkbox",id:"wa-test-pref-"+key}).prop("disabled",true).appendTo(row);
+      const copy=$("<div>").css("flex",1).appendTo(row);
+      $("<label>").attr("for","wa-test-pref-"+key).addClass("font-weight-bold mb-0").text(__(label)).appendTo(copy);
+      $("<div>").addClass("small text-muted").text(__("Requested test preference")).appendTo(copy);
+      effective[key]=$("<span>").addClass("small").text(__("Not checked")).appendTo(row);
+      controls[key]=check;
+    }
+    function values(){return Object.fromEntries(items.map(([key])=>[key,!!controls[key].prop("checked")]));}
+    function validate(){
+      const v=values(),valid=(!v.media||v.chat)&&(!v.outgoing_media||v.media)&&(!v.recording||v.outgoing_media);
+      save.prop("disabled",busy||!loaded||!valid);
+      return valid;
+    }
+    function setBusy(value){
+      busy=value;reload.prop("disabled",value);
+      Object.values(controls).forEach(c=>c.prop("disabled",value||!loaded));validate();
+    }
+    for(const [key] of items)controls[key].on("change",()=>{
+      const v=values();
+      // Keep prerequisites explicit and dependent selections consistent.
+      if(key==="recording"&&v.recording){controls.outgoing_media.prop("checked",true);controls.media.prop("checked",true);controls.chat.prop("checked",true);}
+      if(key==="outgoing_media"&&v.outgoing_media){controls.media.prop("checked",true);controls.chat.prop("checked",true);}
+      if(key==="media"&&v.media)controls.chat.prop("checked",true);
+      if(key==="chat"&&!v.chat){for(const k of ["media","outgoing_media","recording"])controls[k].prop("checked",false);}
+      if(key==="media"&&!v.media){controls.outgoing_media.prop("checked",false);controls.recording.prop("checked",false);}
+      if(key==="outgoing_media"&&!v.outgoing_media)controls.recording.prop("checked",false);
+      validate();note.text(__("Unsaved preferences. Effective activation is unchanged."));
+    });
+    function draw(data){
+      const desired=data.requested||{},flags=data.flags||data.effective||{};
+      for(const [key] of items){
+        controls[key].prop("checked",Object.prototype.hasOwnProperty.call(desired,key)?desired[key]===true:flags[key]===true);
+        effective[key].text(flags[key]===true?__("Effective: ON"):__("Effective: OFF")).css("color",flags[key]===true?"#15803d":"#64748b");
+      }
+      details.empty();
+      $("<div>").text(__("Mode: Authorized test only")).appendTo(details);
+      $("<div>").text(__("Routing: First available agent")).appendTo(details);
+      if(data.chat_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Chat webhook (POST)")+": "+data.chat_webhook).appendTo(details);
+      if(data.voice_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Voice webhook (POST)")+": "+data.voice_webhook).appendTo(details);
+      loaded=true;
+    }
+    async function refresh(){
+      if(busy)return;setBusy(true);
+      try{draw(await rpc("whatsapp_activation_preferences"));note.text(__("Status loaded. Requested preferences and effective site flags are separate."));}
+      catch(e){loaded=false;note.text(__("Activation status unavailable."));}
+      finally{setBusy(false);}
+    }
+    reload.on("click",refresh);
+    save.on("click",()=>{
+      if(busy||!loaded||!validate())return;
+      const flags=values();
+      frappe.confirm(__("Save these test preferences? This does not enable live traffic or change the site flags."),async()=>{
+        if(busy)return;setBusy(true);
+        try{
+          const result=await rpc("save_whatsapp_activation",{flags:JSON.stringify(flags),confirm:"SAVE TEST PREFERENCES"});
+          for(const [key] of items){
+            controls[key].prop("checked",result.requested?.[key]===true);
+            effective[key].text(result.effective?.[key]===true?__("Effective: ON"):__("Effective: OFF")).css("color",result.effective?.[key]===true?"#15803d":"#64748b");
+          }
+          note.text(__("Preferences saved. Server deployment review is still required."));
+        }catch(e){note.text(__("Preferences not saved. Verify sender status and voice application."));}
+        finally{setBusy(false);}
+      });
+    });
+    refresh();
+  }
   function whatsappAgents(root){
     const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
     $("<h5>").text(__("WhatsApp Voice — Agent Assignments")).appendTo(box);
@@ -281,6 +361,7 @@
       finally{verifyButton.prop("disabled",false);}
     });
     $("<a>").attr({href:"https://console.twilio.com/",target:"_blank",rel:"noopener noreferrer"}).text(__("Open Twilio Console")).appendTo(waBox);
+    whatsappFeatures(wa);
     whatsappAgents(wa);
     const conn=panel(frm,"connection").empty();
     $("<h4>").text(__("Connection Status")).appendTo(conn);
