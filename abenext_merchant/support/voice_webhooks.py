@@ -40,8 +40,26 @@ def outgoing():
         and agent.get("enabled") is True and agent.get("outgoing") is True
         and frappe.db.get_value("User", user, "enabled")
         and selected in agent.get("numbers", [])), None)
-    from abenext_merchant.support.voice_presence import authorize_outgoing
-    if not user or selected not in verified_numbers(provider, cfg) or not destination or (cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", [])) or not authorize_outgoing(provider, user, form.get("VoiceDevice"), form.get("VoiceReservation"), form.get("CallSid")):
+    from abenext_merchant.support.voice_presence import outgoing_denial
+    if not user:
+        denial = "agent_assignment_or_caller_id"
+    elif selected not in verified_numbers(provider, cfg):
+        denial = "caller_id_verification_failed"
+    elif not destination:
+        denial = "invalid_destination"
+    elif cfg.get("live_calls") is not True and destination not in cfg.get("test_destinations", []):
+        denial = "test_destination_not_authorized"
+    else:
+        denial = outgoing_denial(provider, user, form.get("VoiceDevice"), form.get("VoiceReservation"), form.get("CallSid"))
+    if denial:
+        # The caller hears a generic denial; managers can inspect a safe reason.
+        # Do not log tokens, credentials, numbers or raw webhook payloads.
+        from abenext_merchant.support.voice_conference import sid
+        try:
+            root = sid(form.get("CallSid"), "CA")
+        except ValueError:
+            root = "invalid"
+        frappe.logger("abenext_voice", allow_site=True).warning("Outgoing denied: %s; call=%s", denial, root)
         response.say("This call is not authorized.")
         response.hangup()
     elif cfg.get("conference_outgoing_enabled") is True:

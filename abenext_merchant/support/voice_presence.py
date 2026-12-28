@@ -24,7 +24,7 @@ def identifier(value):
 
 
 def load(user, now):
-    return state_ops.prune(frappe.cache().get_value(key(user)), now)
+    return state_ops.prune(frappe.cache().get_value(key(user), expires=True), now)
 
 
 def save(user, state, now):
@@ -103,26 +103,31 @@ def release(device_id, reservation):
     return {"released": True}
 
 
-def authorize_outgoing(provider, user, device_id, reservation, root):
-    # Only called after signed Twilio webhook authentication and agent authorization.
+def outgoing_denial(provider, user, device_id, reservation, root):
+    # Signed webhook authentication and agent authorization must precede this.
     from abenext_merchant.support.voice_conference import sid
+    from abenext_merchant.support.voice_provider_busy import check_reason
     try:
         root = sid(root, "CA")
     except ValueError:
-        return False
+        return "invalid_call_sid"
     if not all(isinstance(v, str) and re.fullmatch(r"[a-f0-9-]{36}", v) for v in (device_id, reservation)):
-        return False
+        return "invalid_reservation_parameters"
     with lock(user):
         now = time.time()
         state, allowed = state_ops.bind_outgoing(load(user, now), device_id, reservation, root, now)
         if not allowed:
-            return False
+            return "reservation_missing_expired_or_mismatched"
         # Bind before checking provider state: a retry must use the same root.
         save(user, state, now)
         active, inviting = durable_counts(user)
         if active or inviting:
-            return False
-        return not provider_busy(provider, "client:" + identity(user), exclude_sid=root, include_pending=True)
+            return "active_session_or_queue_invitation"
+        return check_reason(provider, "client:" + identity(user), exclude_sid=root, include_pending=True)
+
+
+def authorize_outgoing(provider, user, device_id, reservation, root):
+    return outgoing_denial(provider, user, device_id, reservation, root) is None
 
 
 def snapshot(candidates, provider):

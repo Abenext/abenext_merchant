@@ -2,7 +2,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from abenext_merchant.support.voice_provider_busy import provider_busy, check
+from abenext_merchant.support.voice_provider_busy import provider_busy, check, provider_busy_reason, check_reason
 
 
 ACCOUNT = "AC" + "a" * 32
@@ -59,6 +59,19 @@ class ProviderBusyTest(unittest.TestCase):
         self.assertTrue(provider_busy(self.client, ACCOUNT, AGENT))
         self.client.calls.list.return_value = [leg(from_="client:someone_else")]
         self.assertTrue(provider_busy(self.client, ACCOUNT, AGENT))
+
+    def test_reason_reports_competing_call(self):
+        self.client.calls.list.return_value = [leg(OTHER)]
+        self.assertEqual(provider_busy_reason(self.client, ACCOUNT, AGENT, exclude_sid=ROOT), "another_provider_call_active")
+
+    def test_reason_reports_lookup_error_without_raw_exception(self):
+        err = RuntimeError("private provider response")
+        err.code = 20003
+        self.client.calls.list.side_effect = err
+        self.assertEqual(check_reason({"account_sid": ACCOUNT}, AGENT, client=self.client), "provider_lookup_error_20003")
+
+    def test_reason_idle_is_none(self):
+        self.assertIsNone(check_reason({"account_sid": ACCOUNT}, AGENT, client=self.client))
 
     def test_invalid_exclusion_is_not_idle(self):
         self.assertTrue(provider_busy(self.client, ACCOUNT, AGENT, exclude_sid="bad"))
