@@ -163,6 +163,7 @@
         finally{task.enable_primary_action();}
       }});task.show();
   }
+  const isWhatsAppCall=connection=>connection?.customParameters?.get("CallChannel")==="WhatsApp";
   function refreshHeader(){
     if(!dialog)return;
     const root=dialog.fields_dict.call_header.$wrapper;
@@ -178,7 +179,8 @@
       $("<div>").addClass("abenext-dialer-avatar").html('<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9zM5 14v6h14v-6M9 20v-4h6v4"/></svg>').appendTo(header);
       $("<div>").addClass("abenext-dialer-identity").appendTo(header);
     }
-    state.toggleClass("is-ready",ready).text(ready?__("Ready • Calling connected"):currentStatus+(connectedAt?" · "+duration:""));
+    const whatsapp=isWhatsAppCall(call);
+    state.css("color",whatsapp?"#168c53":"").toggleClass("is-ready",ready).text(whatsapp?__("WhatsApp Voice Call")+" · "+currentStatus+(connectedAt?" · "+duration:""):ready?__("Ready • Calling connected"):currentStatus+(connectedAt?" · "+duration:""));
     const identity=root.find(".abenext-dialer-identity");
     const identityKey=JSON.stringify([callerInfo,selectedMerchant?.master_data]);
     if(identity.data("identity-key")!==identityKey){
@@ -199,8 +201,8 @@
     const tools=dialog.fields_dict.dialer_tools?.$wrapper;
     if(tools){
       tools.find("[data-action=mute]").prop("disabled",!live).attr("aria-pressed",String(!!(live&&call.isMuted()))).find(".abenext-tool-label").text(live&&call.isMuted()?__("Unmute"):__("Mute"));
-      tools.find("[data-action=conference],[data-action=hold]").prop("disabled",!live);
-      tools.find("[data-action=record]").prop("disabled",!!call&&!live);
+      tools.find("[data-action=conference],[data-action=hold]").prop("disabled",!live||whatsapp);
+      tools.find("[data-action=record]").prop("disabled",whatsapp||!!call&&!live);
       tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
     }
     dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call).toggleClass("abenext-action-hidden",!call);
@@ -368,7 +370,7 @@
       if(call!==connection||connectedAt)return;
       dismissIncoming=null;
       connectedAt=Date.now();clearInterval(callTimer);
-      status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
+      status("Connected");callTimer=setInterval(refreshHeader,1000);if(!isWhatsAppCall(connection))autoRecord(connection);
     };
     connection.on("accept",accepted);
     connection.on("reconnecting",()=>{if(call===connection)status("Reconnecting call");});
@@ -429,14 +431,16 @@
     device.on("incoming", incoming => {
       // ignore() is local; reject() would decline the shared identity's invitation.
       if (!registered || call || dialing || busyElsewhere) { incoming.ignore(); return; }
-      if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
+      const whatsapp=isWhatsAppCall(incoming);
+      const claimedCaller=whatsapp?incoming.customParameters.get("WhatsAppCaller"):null;
+      const number=(whatsapp&&/^\+[1-9][0-9]{7,14}$/.test(claimedCaller||"")?claimedCaller:incoming.parameters?.From)||"Unknown caller";
+      if(number!=="Unknown caller")dialog.set_value("destination",number);
       bindCall(incoming);
       startRing();
       for(const event of ["accept","reject","cancel","disconnect","error"])incoming.on(event,stopRing);
       status("Incoming call");
       dialog.show();
-      const number=incoming.parameters?.From||"Unknown caller";
-      const popup=new frappe.ui.Dialog({title:__("Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
+      const popup=new frappe.ui.Dialog({title:__(whatsapp?"Incoming WhatsApp Call":"Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
         primary_action_label:__("Accept"),primary_action:async()=>{
           if (dialing || call!==incoming) return;
           dialing=true;popup.disable_primary_action();
@@ -457,12 +461,17 @@
         },
         secondary_action_label:__("Reject"),secondary_action:()=>{if(!dialing&&call===incoming){popup.hide();incoming.reject();}}});
       const root=popup.fields_dict.caller.$wrapper;
+      if(whatsapp){
+        $("<div>").css({color:"#168c53",fontWeight:"600",marginBottom:"8px"}).text(__("WhatsApp Voice Call")).appendTo(root);
+        popup.get_primary_btn().css({background:"#168c53",borderColor:"#168c53",color:"#fff"});
+        popup.$wrapper.find(".btn-modal-secondary").css({color:"#b91c1c"});
+      }
       $("<h4>").text(number).appendTo(root);
       const detail=$("<div>").addClass("text-muted").appendTo(root);
       popup.show();
       let notice;
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
-        try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abenext Dialer",{body:"Open Abenext to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
+        try{notice=new Notification(whatsapp?__("Incoming WhatsApp Call"):(dialog.$wrapper.find(".modal-title").text()||"Abenext Dialer"),{body:"Open Abenext to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
       }
       dismissIncoming=()=>{
         if(call!==incoming)return;
