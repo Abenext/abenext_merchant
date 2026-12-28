@@ -92,3 +92,7 @@
 .aripay-mobile-dialer .abenext-dialer-extras svg{width:15px;height:15px}
 .aripay-mobile-dialer [data-action="record"] .abenext-tool-icon{color:#d23c50}
 .aripay-mobile-dialer .abenext-dialer-tool:focus-visible,.aripay-mobile-dialer .abenext-end-call:focus-visible{outline:2px solid var(--primary,#6254ce);outline-offset:3px}
+
+.aripay-mobile-dialer .abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-color);border-radius:11px;background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-record-preference .btn{white-space:nowrap;min-height:32px;border-radius:8px}
+.aripay-mobile-dialer .abenext-record-preference small{margin-top:3px;font-size:11px}

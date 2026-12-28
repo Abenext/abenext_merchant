@@ -273,18 +273,56 @@
     currentStatus=message;
     if (dialog) {dialog.set_value("call_status", message);refreshHeader();}
   }
-  let recordingConsent=false;
+  let recordingConsent=false, recordingPolicy=false, preferenceLoaded=false, preferenceBusy=false, preferenceGeneration=0;
+  function renderRecordingPreference(){
+    if(!dialog)return;
+    const root=dialog.fields_dict.recording_preference.$wrapper;
+    root.empty();
+    const row=$("<div>").addClass("abenext-record-preference").appendTo(root);
+    const copy=$("<div>").appendTo(row);
+    $("<strong>").text(__("Automatic call recording")).appendTo(copy);
+    $("<small>").addClass("text-muted d-block").text(!preferenceLoaded?__("Checking preference…"):recordingConsent?(recordingPolicy?__("On · customer consent required"):__("Consent saved · recording policy disabled")):__("Off · enable once for future eligible calls")).appendTo(copy);
+    $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(recordingConsent?__("Turn off"):__("Enable once")).prop("disabled",!preferenceLoaded||preferenceBusy).appendTo(row).on("click",()=>{
+      if(recordingConsent){saveRecordingPreference(false);return;}
+      frappe.confirm(__("I consent to automatic recording of my future eligible calls when the customer also consents. I can turn this off at any time."),()=>saveRecordingPreference(true));
+    });
+  }
+  async function loadRecordingPreference(){
+    const generation=++preferenceGeneration;
+    try{
+      const result=await rpc("voice_recording_controls.preference");
+      if(generation!==preferenceGeneration)return;
+      recordingConsent=result.consented===true;recordingPolicy=result.policy_enabled===true;preferenceLoaded=true;
+    }catch(e){if(generation===preferenceGeneration){recordingConsent=false;preferenceLoaded=false;}}
+    if(generation===preferenceGeneration)renderRecordingPreference();
+  }
+  async function saveRecordingPreference(value){
+    if(preferenceBusy)return;
+    preferenceBusy=true;++preferenceGeneration;renderRecordingPreference();
+    try{
+      const result=await rpc("voice_recording_controls.set_preference",{consent:value?"true":"false"});
+      recordingConsent=result.consented===true;recordingPolicy=result.policy_enabled===true;preferenceLoaded=true;
+      frappe.show_alert(recordingConsent?__("Recording consent saved for future calls"):__("Automatic recording disabled for future calls"));
+    }catch(e){recordingConsent=false;preferenceLoaded=false;frappe.msgprint(__("Could not confirm recording preference."));}
+    finally{preferenceBusy=false;renderRecordingPreference();}
+  }
   async function autoRecord(connection){
-    if(!recordingConsent)return;
+    // Reload persisted consent for each accepted call, including calls answered in another tab.
+    let consent;
+    try{consent=await rpc("voice_recording_controls.preference");}catch(e){return;}
+    if(!consent.consented||!consent.policy_enabled)return;
     for(let attempt=0;attempt<60;attempt++){
-      if(!recordingConsent||call!==connection||connection.status()!=="open")return;
+      if(call!==connection||connection.status()!=="open")return;
       try{
         const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
-        if(state.available&&recordingConsent&&call===connection&&connection.status()==="open"){await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});return;}
+        if(state.available&&call===connection&&connection.status()==="open"){
+          await rpc("voice_recording_controls.start_automatic",{root_call_sid:state.root_call_sid});return;
+        }
       }catch(e){return;}
       await new Promise(resolve=>setTimeout(resolve,2000));
     }
   }
+
   function finishCall(connection) {
     if (call !== connection) return;
     call = null;
@@ -544,7 +582,7 @@
         {fieldname:"caller_id", label:__("Calling Number"), fieldtype:"Select"},
         {fieldname:"caller_caption",fieldtype:"HTML"},
         {fieldname:"call_status", label:__("Status"), fieldtype:"Data", read_only:1,hidden:1},
-        {fieldname:"recording_consent",label:__("I consent to automatic recording of eligible calls"),fieldtype:"Check",default:0,onchange:()=>{recordingConsent=Boolean(dialog.get_value("recording_consent"));}},
+        {fieldname:"recording_preference",fieldtype:"HTML"},
         {fieldname:"dialer_tools",fieldtype:"HTML"}
       ],
       primary_action_label: __("Call"),
@@ -573,6 +611,7 @@
     });
     dialog.$wrapper.addClass("aripay-mobile-dialer");
     mountDialerTools();
+    if(!preferenceBusy){renderRecordingPreference();loadRecordingPreference();}
     const input=dialog.fields_dict.destination.$input;
     if(input)input.attr({inputmode:"tel",autocomplete:"tel"});
     if(!silent){dialog.show();if(!registered){status("Connecting calling");enable().catch(()=>status("Microphone or calling connection unavailable"));}}

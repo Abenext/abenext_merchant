@@ -17,8 +17,47 @@ def context(root_call_sid):
     conference,customer=authorize(client,state)
     return provider,client,state,conference
 
+# Versioned, per-user opt-in. No account-wide or implicit consent.
+PREFERENCE_KEY="abenext_voice_auto_record_consent_v1"
+
+def preference_lock():
+    return frappe.cache().lock("abenext-auto-record-preference:"+frappe.session.user,timeout=120,blocking_timeout=5)
+
+def saved_preference():
+    # Read only this user's row, never inherited global defaults.
+    values=frappe.get_all("DefaultValue",filters={"parent":frappe.session.user,"defkey":PREFERENCE_KEY},pluck="defvalue",limit_page_length=2)
+    return values==["granted"]
+
+@frappe.whitelist(methods=["POST"])
+def preference():
+    agent_access()
+    from abenext_merchant.support.voice_settings import operational_settings
+    return {"consented":saved_preference(),"policy_enabled":operational_settings()["recording_enabled"]}
+
+@frappe.whitelist(methods=["POST"])
+def set_preference(consent):
+    agent_access()
+    if consent not in ("true","false"):
+        frappe.throw("Explicit recording preference required")
+    from frappe.defaults import set_user_default
+    with preference_lock():
+        set_user_default(PREFERENCE_KEY,"granted" if consent=="true" else "denied",user=frappe.session.user)
+        frappe.db.commit()
+    return preference()
+
+@frappe.whitelist(methods=["POST"])
+def start_automatic(root_call_sid):
+    agent_access()
+    with preference_lock():
+        if not saved_preference():
+            return {"status":"Not consented"}
+        return _start(root_call_sid,True)
+
 @frappe.whitelist(methods=["POST"])
 def start(root_call_sid,agent_consent):
+    return _start(root_call_sid,agent_consent)
+
+def _start(root_call_sid,agent_consent):
     provider,client,state,conference=context(root_call_sid)
     if agent_consent not in (True,"true"):
         frappe.throw("Explicit agent consent required")
