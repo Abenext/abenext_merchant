@@ -31,3 +31,14 @@ def owner_matches(current,expected):
 def agent_leg_matches(leg,account,call_sid,endpoint):
     return (leg.sid==call_sid and leg.account_sid==account
             and endpoint in (call_from(leg),leg.to) and leg.status=="in-progress")
+
+
+def test_numbers(value):
+    """One to three explicit test destinations, no wildcard or implicit live access."""
+    import re
+    if not isinstance(value,str):
+        raise ValueError("Invalid test destinations")
+    numbers=list(dict.fromkeys(n.strip() for n in re.split(r"[,\n]",value) if n.strip()))
+    if not 1<=len(numbers)<=3 or any(not re.fullmatch(r"\+[1-9][0-9]{7,14}",n) for n in numbers):
+        raise ValueError("Invalid test destinations")
+    return numbers
