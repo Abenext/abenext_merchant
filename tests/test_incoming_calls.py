@@ -36,6 +36,17 @@ class IncomingTest(unittest.TestCase):
         self.push("terminate",102)
         self.assertEqual(view(self.db,"a"*32,"agent",103)["state"],"ended")
 
+    def test_incoming_shares_outgoing_capacity(self):
+        from abenext_merchant.support.call_signals import claim,result
+        for i in range(3):
+            claim(self.db,str(i)*32,"M",PHONE,NUMBER,str(i),SDP,100)
+        self.push()
+        key=ringing(self.db,"M",PHONE,NUMBER,101)["id"]
+        with self.assertRaises(ValueError):
+            reserve(self.db,key,"M",PHONE,NUMBER,"incoming","a"*32,SDP,101)
+        result(self.db,"1"*32,"ended")
+        self.assertEqual(reserve(self.db,key,"M",PHONE,NUMBER,"incoming","a"*32,SDP,102),"wacid.test")
+
     def test_terminate_before_connect_and_replay(self):
         self.push("terminate")
         self.push("connect",101)
