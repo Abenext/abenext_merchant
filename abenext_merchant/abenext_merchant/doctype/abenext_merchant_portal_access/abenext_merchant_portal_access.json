@@ -1,0 +1,56 @@
+{
+  "doctype": "DocType",
+  "name": "Abenext Merchant Portal Access",
+  "module": "Abenext Merchant",
+  "engine": "InnoDB",
+  "autoname": "field:portal_user",
+  "allow_rename": 0,
+  "track_changes": 1,
+  "field_order": [
+    "portal_user",
+    "cell_number",
+    "enabled",
+    "merchants"
+  ],
+  "fields": [
+    {
+      "fieldname": "portal_user",
+      "label": "Portal User",
+      "fieldtype": "Link",
+      "options": "User",
+      "reqd": 1,
+      "unique": 1,
+      "set_only_once": 1
+    },
+    {
+      "fieldname": "cell_number",
+      "label": "Verified Cell Number (E.164)",
+      "fieldtype": "Data",
+      "reqd": 1,
+      "unique": 1,
+      "description": "Confirm ownership and every linked business before enabling."
+    },
+    {
+      "fieldname": "enabled",
+      "label": "Enabled",
+      "fieldtype": "Check",
+      "default": "0"
+    },
+    {
+      "fieldname": "merchants",
+      "label": "Approved Master Data Records",
+      "fieldtype": "Table",
+      "options": "Abenext Portal Merchant",
+      "reqd": 1
+    }
+  ],
+  "permissions": [
+    {
+      "role": "System Manager",
+      "read": 1,
+      "write": 1,
+      "create": 1,
+      "delete": 1
+    }
+  ]
+}
