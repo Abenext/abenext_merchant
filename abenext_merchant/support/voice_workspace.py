@@ -155,3 +155,111 @@ def install_agent_live_status():
     doc.content = json.dumps(blocks)
     doc.save()
     return {"workspace": NAME, "custom_block": name, "position": "top", "width": 12}
+
+
+def install_call_history_block():
+    if frappe.session.user != "Administrator":
+        frappe.throw("Administrator required", frappe.PermissionError)
+    install_workspace()
+    doc=frappe.get_doc("Workspace", NAME)
+    name="Abenext Recent Call History"
+    script=r"""
+    (() => {
+      const host=root_element.querySelector(".abenext-recent-history");
+      if(!host||host.dataset.mounted)return;
+      host.dataset.mounted="1";
+      const root=$(host);
+      const head=$("<div>").css({display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:"8px"}).appendTo(root);
+      $("<h4>").text(__("Recent Call History")).css({margin:0,fontSize:"18px"}).appendTo(head);
+      const tools=$("<div>").appendTo(head);
+      const refresh=$("<button>").attr("type","button").addClass("btn").text(__("Refresh")).appendTo(tools);
+      $("<button>").attr("type","button").addClass("btn").text(__("View All")).appendTo(tools).on("click",()=>frappe.set_route("List","Abenext Voice Call"));
+      const recording=$("<div>").addClass("history-note").appendTo(root);
+      const filters=$("<div>").addClass("history-filters").appendTo(root);
+      const search=$("<input>").attr({type:"search",placeholder:__("Search number, merchant or agent"),"aria-label":__("Search call history")}).appendTo(filters);
+      const direction=$("<select>").attr("aria-label",__("Direction")).appendTo(filters);
+      for(const v of ["All","Incoming","Outgoing"])$("<option>").val(v).text(__(v)).appendTo(direction);
+      const display=$("<div>").css("overflow","auto").appendTo(root);
+      const note=$("<div>").addClass("history-note").attr("role","status").appendTo(root);
+      let rows=[],busy=false,timer;
+      const draw=()=>{
+        display.empty();
+        const q=String(search.val()||"").toLowerCase();
+        const filtered=rows.filter(r=>(direction.val()==="All"||r.direction===direction.val())&&[r.customer_number,r.merchant,r.agent,r.call_status].join(" ").toLowerCase().includes(q));
+        if(!filtered.length){$("<p>").text(__("No matching calls")).appendTo(display);return;}
+        const table=$("<table>").appendTo(display), tr=$("<tr>").appendTo($("<thead>").appendTo(table));
+        for(const label of ["Date / Time","Direction","Customer","Agent","Duration","Status","Recording"])$("<th>").text(__(label)).appendTo(tr);
+        const body=$("<tbody>").appendTo(table);
+        for(const r of filtered){
+          const row=$("<tr>").appendTo(body);
+          $("<td>").text(r.started_at?frappe.datetime.str_to_user(r.started_at):"—").appendTo(row);
+          $("<td>").append($("<span>").addClass("history-pill").css("color",r.direction==="Incoming"?"#15803d":"#2563eb").text((r.direction==="Incoming"?"↙ ":"↗ ")+r.direction)).appendTo(row);
+          const customer=$("<td>").appendTo(row);
+          $("<strong>").text(r.customer_number||"—").appendTo(customer);
+          $("<div>").addClass("history-note").text(r.merchant||__("Unknown merchant")).appendTo(customer);
+          $("<td>").text(r.agent||"—").appendTo(row);
+          const sec=Math.max(0,Number(r.duration_seconds)||0);
+          $("<td>").text(Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0")).appendTo(row);
+          $("<td>").append($("<span>").addClass("history-pill").css("color",r.call_status==="completed"?"#15803d":"#b45309").text(r.call_status||"—")).appendTo(row);
+          const audio=$("<td>").appendTo(row);
+          if(r.can_play){
+            $("<button>").attr("type","button").addClass("btn").text(__("Play")).appendTo(audio).on("click",function(){
+              if(audio.find("audio").length)return;
+              $("<audio>").attr({controls:true,preload:"none",src:"/api/method/abenext_merchant.support.voice_history.audio?call_sid="+encodeURIComponent(r.name)}).css("max-width","180px").appendTo(audio);
+              $(this).remove();
+            });
+          }else audio.text(r.recording_status==="completed"?__("Restricted"):r.recording_status||"—");
+        }
+      };
+      async function poll(){
+        if(!host.isConnected||busy)return;
+        clearTimeout(timer);
+        if(document.hidden||!host.getClientRects().length){timer=setTimeout(poll,30000);return;}
+        busy=true;
+        try{
+          const data=(await frappe.call({method:"abenext_merchant.support.voice_history.workspace_history",type:"POST",freeze:false})).message;
+          if(!host.isConnected)return;
+          rows=data.rows||[];
+          const s=data.recording||{};
+          recording.text(__("Recording settings")+": "+(s.recording_enabled?__("Enabled"):__("Disabled"))+" · "+__("Incoming")+": "+(s.recording_enabled&&s.record_incoming?__("On"):__("Off"))+" · "+__("Outgoing")+": "+(s.recording_enabled&&s.record_outgoing?__("On"):__("Off"))+" · "+__("Consent required"));
+          note.text(__("Latest 50 saved calls")+" · "+new Date().toLocaleTimeString());
+          if(!display.find("audio").length)draw();
+        }catch(e){rows=[];display.empty();note.text(__("Call history unavailable"));}
+        finally{busy=false;if(host.isConnected)timer=setTimeout(poll,30000);}
+      }
+      search.on("input",draw);direction.on("change",draw);refresh.on("click",()=>{display.empty();poll();});poll();
+    })();
+    """
+    style="""
+    .abenext-recent-history{padding:14px;border:1px solid var(--border-color);border-radius:12px;color:var(--text-color)}
+    .abenext-recent-history .btn{border:0;border-radius:8px;padding:7px 12px;margin-left:5px;background:var(--control-bg);color:inherit;cursor:pointer;font-size:12px}
+    .abenext-recent-history .history-note{font-size:12px;color:var(--text-muted);margin:6px 0}
+    .abenext-recent-history .history-filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+    .abenext-recent-history input,.abenext-recent-history select{background:var(--control-bg);color:inherit;border:1px solid var(--border-color);border-radius:8px;padding:8px}
+    .abenext-recent-history input{flex:1;min-width:180px}
+    .abenext-recent-history table{width:100%;border-collapse:collapse;font-size:12px}
+    .abenext-recent-history th,.abenext-recent-history td{text-align:left;padding:10px;border-bottom:1px solid var(--border-color);white-space:nowrap}
+    .abenext-recent-history .history-pill{font-weight:650}
+    """
+    values=dict(html='<div class="abenext-recent-history"></div>',script=script,style=style,private=0)
+    if frappe.db.exists("Custom HTML Block",name):
+        block=frappe.get_doc("Custom HTML Block",name)
+        if block.owner!="Administrator":
+            frappe.throw("Custom block ownership conflict")
+        block.update(values)
+        block.set("roles",[dict(role="System Manager")])
+        block.save()
+    else:
+        frappe.get_doc(dict(doctype="Custom HTML Block",name=name,roles=[dict(role="System Manager")],**values)).insert()
+    if not any(row.custom_block_name==name for row in doc.custom_blocks):
+        doc.append("custom_blocks",dict(label=name,custom_block_name=name))
+    blocks=json.loads(doc.content or "[]")
+    blocks=[b for b in blocks if not (b.get("type")=="custom_block" and b.get("data",{}).get("custom_block_name")==name)]
+    idx=next((i+1 for i,b in enumerate(blocks) if b.get("type")=="custom_block" and b.get("data",{}).get("custom_block_name")=="Abenext Agent Live Status"),0)
+    bid="abenext_recent_history"
+    while any(b.get("id")==bid for b in blocks):
+        bid+="_"
+    blocks.insert(idx,dict(id=bid,type="custom_block",data=dict(custom_block_name=name,col=12)))
+    doc.content=json.dumps(blocks)
+    doc.save()
+    return {"workspace":NAME,"custom_block":name}
