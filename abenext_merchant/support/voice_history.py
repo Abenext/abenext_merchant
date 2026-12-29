@@ -119,3 +119,21 @@ def audio(call_sid):
             if len(data)>20*1024*1024:
                 frappe.throw("Recording too large")
     return Response(bytes(data),content_type="audio/mpeg",headers={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"})
+
+
+@frappe.whitelist(methods=["POST"])
+def workspace_history():
+    from .twilio_settings import require_manager
+    from .voice_settings import operational_settings
+    require_manager()
+    opts=operational_settings()
+    rows=frappe.get_list(DOCTYPE,fields=["name","agent","master_data","direction","customer_number","call_status","started_at","duration_seconds","recording_status","recording_consent"],order_by="started_at desc",limit_page_length=50)
+    result=[]
+    for row in rows:
+        if row.master_data and not frappe.has_permission("Master Data","read",doc=row.master_data):
+            continue
+        row["merchant"]=frappe.db.get_value("Master Data",row.master_data,"business_dba") if row.master_data else None
+        row["can_play"]=bool(row.agent==frappe.session.user and row.recording_consent and row.recording_status=="completed")
+        result.append(row)
+    frappe.local.response.setdefault("headers",{})["Cache-Control"]="no-store, private"
+    return {"rows":result,"recording":{k:opts[k] for k in ("recording_enabled","record_incoming","record_outgoing")}}
