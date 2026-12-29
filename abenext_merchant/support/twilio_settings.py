@@ -323,7 +323,8 @@ def agent_live_status():
         status, count = classify(enabled, state, active, inviting)
         rows.append({"user": user, "name": profile.get("full_name") or user,
                      "status": status, "active_calls": count,
-                     "devices": len(state["devices"])})
+                     "devices": len(state["devices"]), "numbers": agent.get("numbers", []),
+                     "incoming": agent.get("incoming") is True, "outgoing": agent.get("outgoing") is True})
     frappe.local.response.setdefault("headers", {})["Cache-Control"] = "no-store, private"
     return {"agents": rows}
 
