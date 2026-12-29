@@ -11,7 +11,6 @@ def workspace_definition():
             ("Abenext Dialer", "URL", "/app?aripay_voice=1"),
             ("Install Calling App", "URL", "/aripay-call/"),
             ("Call History", "DocType", "Abenext Voice Call"),
-            ("Agent Live Status", "URL", "/app/abenext-agent-live-status"),
             ("Call Queue", "DocType", "Abenext Voice Queue"),
         ]),
         ("Operations", [
@@ -81,38 +80,78 @@ def install_workspace():
 
 
 def install_agent_live_status():
-    """Install the desk page and append its shortcut without replacing the workspace."""
+    """Move the existing live status into a full-width native workspace block."""
     if frappe.session.user != "Administrator":
         frappe.throw("Administrator required", frappe.PermissionError)
-    page_name = "abenext-agent-live-status"
-    if not frappe.db.exists("Page", page_name):
-        page = frappe.get_doc(dict(doctype="Page", page_name=page_name,
-            title="Agent Live Status", module=MODULE, standard="No",
-            roles=[dict(role="System Manager")]))
-        page.insert(ignore_permissions=True)
-    else:
-        page = frappe.get_doc("Page", page_name)
-        if page.module != MODULE:
-            frappe.throw("Existing page ownership conflict")
+    from pathlib import Path
+    name = "Abenext Agent Live Status"
+    label = "Agent Live Status"
     install_workspace()
     doc = frappe.get_doc("Workspace", NAME)
-    label = "Agent Live Status"
-    url = "/app/" + page_name
-    rows = [row for row in doc.shortcuts if row.label == label]
-    if rows and (len(rows) != 1 or rows[0].type != "URL" or rows[0].url != url):
-        frappe.throw("Existing Agent Live Status shortcut conflict")
-    changed = False
-    if not rows:
-        doc.append("shortcuts", dict(label=label, type="URL", url=url, color="Green"))
-        changed = True
+    if doc.module != MODULE or not doc.public:
+        frappe.throw("Workspace ownership conflict")
+    source = Path(__file__).resolve().parent.parent / "public/js/voice_agent_status.js"
+    script = source.read_text()
+    start = script.index('  frappe.pages["abenext-agent-live-status"]')
+    script = script[:start]
+    script = script.replace('document.contains(area[0])&&frappe.get_route()[0]==="abenext-agent-live-status"', 'area[0].isConnected&&host.isConnected')
+    script = script.replace('!area.is(":visible")', '!host.getClientRects().length')
+    script += """
+    const host = root_element.querySelector(".abenext-live-status");
+    if (host && !host.dataset.mounted) {
+        host.dataset.mounted = "1";
+        teamStatus($(host));
+    }
+    })();
+    """
+    style = """
+    .abenext-live-status {font-family:inherit;color:var(--text-color);}
+    .abenext-live-status * {box-sizing:border-box}
+    .abenext-live-status .border {border:1px solid var(--border-color,#dce6e2)}
+    .abenext-live-status .rounded {border-radius:12px}
+    .abenext-live-status .p-3 {padding:14px}
+    .abenext-live-status .mb-3 {margin-bottom:12px}
+    .abenext-live-status .mb-2 {margin-bottom:8px}
+    .abenext-live-status .mt-2 {margin-top:8px}
+    .abenext-live-status .mt-1 {margin-top:4px}
+    .abenext-live-status .mr-2 {margin-right:8px}
+    .abenext-live-status .d-flex {display:flex;gap:6px}
+    .abenext-live-status .flex-wrap {flex-wrap:wrap}
+    .abenext-live-status .align-items-center {align-items:center}
+    .abenext-live-status .justify-content-between {justify-content:space-between}
+    .abenext-live-status .text-center {text-align:center}
+    .abenext-live-status .text-muted {color:var(--text-muted,#64748b)}
+    .abenext-live-status .small {font-size:12px}
+    .abenext-live-status .font-weight-bold {font-weight:650}
+    .abenext-live-status h4 {font-size:18px;margin:0}
+    .abenext-live-status .btn {font:inherit;font-size:12px;border:0;border-radius:8px;padding:8px 12px;cursor:pointer;background:var(--control-bg,#eef3f0);color:inherit}
+    .abenext-live-status .btn-primary {background:#246e55;color:white}
+    .abenext-live-status .form-control {width:100%;border:1px solid var(--border-color,#dce6e2);background:var(--control-bg,#eef3f0);color:inherit;border-radius:8px;padding:9px 12px}
+    .abenext-live-status .table-responsive {overflow:auto}
+    .abenext-live-status table {border-collapse:collapse;width:100%;font-size:12px}
+    .abenext-live-status td,.abenext-live-status th {border-bottom:1px solid var(--border-color,#dce6e2);padding:8px;text-align:left}
+    """
+    values = dict(html='<div class="abenext-live-status"></div>', script=script, style=style, private=0)
+    if frappe.db.exists("Custom HTML Block", name):
+        block = frappe.get_doc("Custom HTML Block", name)
+        if block.owner != "Administrator":
+            frappe.throw("Custom block ownership conflict")
+        block.update(values)
+        block.set("roles", [dict(role="System Manager")])
+        block.save()
+    else:
+        frappe.get_doc(dict(doctype="Custom HTML Block", name=name, roles=[dict(role="System Manager")], **values)).insert()
+    for row in list(doc.shortcuts):
+        if row.label == label and row.type == "URL" and row.url == "/app/abenext-agent-live-status":
+            doc.remove(row)
     blocks = json.loads(doc.content or "[]")
-    if not any(b.get("type") == "shortcut" and b.get("data", {}).get("shortcut_name") == label for b in blocks):
-        block_id = "abenext_agent_live_status"
-        while any(b.get("id") == block_id for b in blocks):
-            block_id += "_"
-        blocks.append(dict(id=block_id, type="shortcut", data=dict(shortcut_name=label, col=3)))
-        doc.content = json.dumps(blocks)
-        changed = True
-    if changed:
-        doc.save()
-    return {"workspace": NAME, "page": page_name, "url": url}
+    blocks = [b for b in blocks if not (b.get("type") == "shortcut" and b.get("data", {}).get("shortcut_name") == label) and not (b.get("type") == "custom_block" and b.get("data", {}).get("custom_block_name") == name)]
+    if not any(row.custom_block_name == name for row in doc.custom_blocks):
+        doc.append("custom_blocks", dict(label=name, custom_block_name=name))
+    block_id = "abenext_live_status_top"
+    while any(b.get("id") == block_id for b in blocks):
+        block_id += "_"
+    blocks.insert(0, dict(id=block_id, type="custom_block", data=dict(custom_block_name=name, col=12)))
+    doc.content = json.dumps(blocks)
+    doc.save()
+    return {"workspace": NAME, "custom_block": name, "position": "top", "width": 12}
