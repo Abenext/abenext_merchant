@@ -441,7 +441,7 @@
       startRing();
       for(const event of ["accept","reject","cancel","disconnect","error"])incoming.on(event,stopRing);
       status("Incoming call");
-      dialog.show();
+      if(whatsapp)dialog.show();
       const popup=new frappe.ui.Dialog({title:__(whatsapp?"Incoming WhatsApp Call":"Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
         primary_action_label:__("Accept"),primary_action:async()=>{
           if (dialing || call!==incoming) return;
@@ -453,7 +453,7 @@
               return;
             }
             if (call!==incoming || !registered) {releaseCall();return;}
-            dismissIncoming=null;popup.hide();incoming.accept();
+            dismissIncoming=null;popup.hide();incoming.accept();if(!whatsapp)dialog.show();
           } catch (_) {
             if (call===incoming) {incoming.ignore();finishCall(incoming);}
             else releaseCall();
@@ -468,8 +468,20 @@
         popup.get_primary_btn().css({background:"#168c53",borderColor:"#168c53",color:"#fff"});
         popup.$wrapper.find(".btn-modal-secondary").css({color:"#b91c1c"});
       }
-      $("<h4>").text(number).appendTo(root);
-      const detail=$("<div>").addClass("text-muted").appendTo(root);
+      let detail;
+      if(!whatsapp){
+        popup.$wrapper.addClass("abenext-incoming-voice");
+        const body=$("<div>").addClass("abenext-incoming-card").appendTo(root);
+        $("<div>").addClass("abenext-incoming-avatar").html(dialerIcon("phone")).appendTo(body);
+        $("<div>").addClass("abenext-incoming-kicker").text(__("INCOMING CALL")).appendTo(body);
+        $("<div>").addClass("abenext-incoming-number").text(number).appendTo(body);
+        detail=$("<div>").addClass("abenext-incoming-detail").text(__("Identifying caller...")).appendTo(body);
+        popup.get_primary_btn().addClass("abenext-incoming-accept");
+        popup.$wrapper.find(".btn-modal-secondary").addClass("abenext-incoming-reject");
+      }else{
+        $("<h4>").text(number).appendTo(root);
+        detail=$("<div>").addClass("text-muted").appendTo(root);
+      }
       popup.show();
       let notice;
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
@@ -483,7 +495,7 @@
       rpc("voice_crm.identify_caller",{number}).then(result=>{
         if(result.matches.length===1){const m=result.matches[0];detail.text((m.merchant||m.master_data)+" · MID: "+(m.mid||"—"));}
         else detail.text(result.matches.length?"Multiple matching merchants":"Unknown merchant");
-      }).catch(()=>{});
+      }).catch(()=>{if(!whatsapp)detail.text(__("Unknown merchant"));});
     });
     device.on("error", () => {
       if(device!==target)return;
