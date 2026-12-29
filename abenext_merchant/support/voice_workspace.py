@@ -175,20 +175,21 @@ def install_call_history_block():
       const refresh=$("<button>").attr("type","button").addClass("btn").text(__("Refresh")).appendTo(tools);
       $("<button>").attr("type","button").addClass("btn").text(__("View All")).appendTo(tools).on("click",()=>frappe.set_route("List","Abenext Voice Call"));
       const recording=$("<div>").addClass("history-note").appendTo(root);
-      const filters=$("<div>").addClass("history-filters").appendTo(root);
-      const search=$("<input>").attr({type:"search",placeholder:__("Search number, merchant or agent"),"aria-label":__("Search call history")}).appendTo(filters);
-      const direction=$("<select>").attr("aria-label",__("Direction")).appendTo(filters);
-      for(const v of ["All","Incoming","Outgoing"])$("<option>").val(v).text(__(v)).appendTo(direction);
-      const dates=$("<div>").addClass("history-filters").appendTo(root);
-      const dateInput=(label)=>{
-        const wrap=$("<label>").addClass("history-date").appendTo(dates);
-        $("<span>").text(__(label)).appendTo(wrap);
-        return $("<input>").attr({type:"date","aria-label":__(label)}).appendTo(wrap);
-      };
-      const from=dateInput("From Date"), to=dateInput("To Date");
-      const status=$("<select>").attr("aria-label",__("Call Status")).appendTo(dates);
-      for(const [v,l] of [["All","All Statuses"],["completed","Completed"],["missed","Missed / No Answer"],["busy","Busy"],["failed","Failed"],["canceled","Cancelled"],["other","Other"]])$("<option>").val(v).text(__(l)).appendTo(status);
       const summary=$("<div>").addClass("history-summary").appendTo(root);
+      const filters=$("<div>").addClass("history-filters").appendTo(root);
+      const field=(label,cls="")=>{
+        const wrap=$("<label>").addClass("history-field "+cls).appendTo(filters);
+        $("<span>").text(__(label)).appendTo(wrap);
+        return wrap;
+      };
+      const search=$("<input>").attr({type:"search",placeholder:__("Number, merchant or agent"),"aria-label":__("Search call history")}).appendTo(field("Search","history-search"));
+      const direction=$("<select>").attr("aria-label",__("Direction")).appendTo(field("Direction"));
+      for(const v of ["All","Incoming","Outgoing"])$("<option>").val(v).text(__(v)).appendTo(direction);
+      const dateInput=(label)=>$("<input>").attr({type:"date","aria-label":__(label)}).appendTo(field(label));
+      const from=dateInput("From Date"), to=dateInput("To Date");
+      const status=$("<select>").attr("aria-label",__("Call Status")).appendTo(field("Status"));
+      for(const [v,l] of [["All","All Statuses"],["completed","Completed"],["missed","Missed / No Answer"],["busy","Busy"],["failed","Failed"],["canceled","Cancelled"],["other","Other"]])$("<option>").val(v).text(__(l)).appendTo(status);
+      const reset=$("<button>").attr("type","button").addClass("history-reset").text(__("Reset")).appendTo(filters);
       const display=$("<div>").css("overflow","auto").appendTo(root);
       const pager=$("<div>").addClass("history-pager").appendTo(root);
       const prev=$("<button>").attr("type","button").addClass("btn").text(__("Previous")).appendTo(pager);
@@ -209,8 +210,10 @@ def install_call_history_block():
         const base=rows.filter(r=>(direction.val()==="All"||r.direction===direction.val())&&[r.customer_number,r.merchant,r.agent,r.call_status].join(" ").toLowerCase().includes(q));
         summary.empty();
         for(const [v,l,c] of [["All","Total Calls","#475569"],["completed","Completed","#15803d"],["missed","Missed / No Answer","#b45309"],["busy","Busy","#b45309"],["failed","Failed","#b91c1c"],["canceled","Cancelled","#64748b"],["other","Other","#64748b"]]){
-          const card=$("<button>").attr({type:"button","aria-pressed":String(status.val()===v)}).addClass("history-stat").css("border-top-color",c).appendTo(summary);
-          $("<small>").text(__(l)).appendTo(card);
+          const card=$("<button>").attr({type:"button","aria-pressed":String(status.val()===v)}).addClass("history-stat").appendTo(summary);
+          const top=$("<span>").addClass("history-stat-label").appendTo(card);
+          $("<i>").css("background",c).appendTo(top);
+          $("<small>").text(__(l)).appendTo(top);
           $("<strong>").css("color",c).text(v==="All"?base.length:base.filter(r=>group(r)===v).length).appendTo(card);
           card.on("click",()=>{status.val(v);page=1;draw();});
         }
@@ -267,30 +270,35 @@ def install_call_history_block():
       search.on("input",()=>{page=1;draw();});direction.on("change",()=>{page=1;draw();});status.on("change",()=>{page=1;draw();});
       prev.on("click",()=>{if(page>1){page--;draw();}});next.on("click",()=>{page++;draw();});
       from.on("change",()=>{generation++;page=1;rows=[];draw();poll();});to.on("change",()=>{generation++;page=1;rows=[];draw();poll();});
+      reset.on("click",()=>{search.val("");direction.val("All");status.val("All");from.val("");to.val("");generation++;page=1;rows=[];draw();poll();});
       refresh.on("click",()=>{display.empty();poll();});poll();
     })();
     """
     style="""
-    .abenext-recent-history{padding:14px;border:1px solid var(--border-color);border-radius:12px;color:var(--text-color)}
-    .abenext-recent-history .btn{border:0;border-radius:8px;padding:7px 12px;margin-left:5px;background:var(--control-bg);color:inherit;cursor:pointer;font-size:12px}
-    .abenext-recent-history .history-note{font-size:12px;color:var(--text-muted);margin:6px 0}
-    .abenext-recent-history .history-filters{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
-    .abenext-recent-history input,.abenext-recent-history select{background:var(--control-bg);color:inherit;border:1px solid var(--border-color);border-radius:8px;padding:8px}
-    .abenext-recent-history input{flex:1;min-width:180px}
+    .abenext-recent-history{box-sizing:border-box;width:100%;min-width:0;padding:18px;border:1px solid var(--border-color);border-radius:14px;color:var(--text-color)}
+    .abenext-recent-history *{box-sizing:border-box}
+    .abenext-recent-history .btn{border:1px solid var(--border-color);border-radius:8px;padding:7px 12px;margin-left:5px;background:var(--control-bg);color:inherit;cursor:pointer;font-size:12px}
+    .abenext-recent-history .history-note{font-size:12px;color:var(--text-muted);margin:8px 0}
+    .abenext-recent-history .history-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:10px;margin:16px 0}
+    .abenext-recent-history .history-stat{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:80px;border:1px solid var(--border-color);border-radius:12px;padding:12px;text-align:left;background:var(--card-bg,var(--control-bg));color:var(--text-color);cursor:pointer}
+    .abenext-recent-history .history-stat-label{display:flex;align-items:center;gap:6px;min-width:0}
+    .abenext-recent-history .history-stat-label i{width:7px;height:7px;flex:none;border-radius:50%}
+    .abenext-recent-history .history-stat small{font-size:12px;line-height:1.25;overflow-wrap:anywhere}
+    .abenext-recent-history .history-stat strong{font-size:24px;line-height:1;font-weight:650}
+    .abenext-recent-history .history-stat[aria-pressed="true"]{border-color:#246e55;box-shadow:inset 0 0 0 1px #246e55}
+    .abenext-recent-history .history-filters{display:grid;grid-template-columns:minmax(180px,2fr) repeat(4,minmax(110px,1fr)) auto;gap:10px;align-items:end;margin:14px 0;padding:12px;border:1px solid var(--border-color);border-radius:12px;background:var(--subtle-fg,var(--control-bg))}
+    .abenext-recent-history .history-field{display:flex;flex-direction:column;gap:6px;font-size:11px;font-weight:600;min-width:0;margin:0}
+    .abenext-recent-history input,.abenext-recent-history select{font:inherit;font-size:12px;box-sizing:border-box;width:100%;min-width:0;height:36px;background:var(--card-bg,var(--control-bg));color:var(--text-color);border:1px solid var(--border-color);border-radius:8px;padding:7px 9px}
+    .abenext-recent-history .history-reset{height:36px;border:1px solid var(--border-color);border-radius:8px;padding:0 12px;background:var(--card-bg,var(--control-bg));color:inherit;cursor:pointer;font-size:12px}
     .abenext-recent-history table{width:100%;border-collapse:collapse;font-size:12px}
     .abenext-recent-history th,.abenext-recent-history td{text-align:left;padding:10px;border-bottom:1px solid var(--border-color);white-space:nowrap}
     .abenext-recent-history .history-pill{font-weight:650}
-    .abenext-recent-history .history-date{display:flex;flex-direction:column;gap:4px;font-size:12px;min-width:145px;margin:0}
-    .abenext-recent-history .history-date input{min-width:0}
-    .abenext-recent-history .history-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:12px 0}
-    .abenext-recent-history .history-stat{border:1px solid var(--border-color);border-top:3px solid;border-radius:10px;padding:10px;text-align:left;background:var(--card-bg,var(--control-bg));color:var(--text-color);cursor:pointer;min-width:0}
-    .abenext-recent-history .history-stat small{display:block;font-size:11px;overflow-wrap:anywhere}
-    .abenext-recent-history .history-stat strong{display:block;font-size:23px;margin-top:4px}
-    .abenext-recent-history .history-stat[aria-pressed="true"]{outline:2px solid #246e55;outline-offset:-2px}
     .abenext-recent-history .history-pager{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:12px;font-size:12px;flex-wrap:wrap}
     .abenext-recent-history .history-pager .btn:disabled{opacity:.45;cursor:default}
     .abenext-recent-history tbody tr:nth-child(even){background:var(--control-bg)}
     .abenext-recent-history thead th{background:var(--control-bg);font-weight:650}
+    @media(max-width:1200px){.abenext-recent-history .history-filters{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:600px){.abenext-recent-history{padding:10px}.abenext-recent-history .history-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.abenext-recent-history .history-search{grid-column:1/-1}}
     """
     values=dict(html='<div class="abenext-recent-history"></div>',script=script,style=style,private=0)
     if frappe.db.exists("Custom HTML Block",name):
