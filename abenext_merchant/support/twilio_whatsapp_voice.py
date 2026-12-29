@@ -1,4 +1,4 @@
-"""WhatsApp inbound pilot. Reuses registered voice devices; no PSTN bridge."""
+"""WhatsApp inbound calling with explicit live mode and assigned agents; no PSTN bridge."""
 import frappe
 from . import twilio_whatsapp_chat as chat
 from . import twilio_whatsapp_store as p
@@ -13,6 +13,10 @@ from twilio.twiml.voice_response import VoiceResponse
 
 def enabled():
     return frappe.conf.get("merchant_twilio_whatsapp_voice_pilot_enabled") in (1,"1",True)
+
+def live_enabled():
+    return chat.live_enabled() and frappe.conf.get("merchant_twilio_whatsapp_live_voice_enabled") in (1,"1",True)
+
 
 def signed(endpoint):
     from twilio.request_validator import RequestValidator
@@ -42,14 +46,20 @@ def pilot_agents(c,recipient,cfg):
     w=read_private("whatsapp.json")
     users=w.get("voice_test_agents") or [c["test_user"]]
     recipients=w.get("voice_test_recipients") or [c["test_recipient"]]
-    if not isinstance(users,list) or not isinstance(recipients,list) or recipient not in recipients or len(users)>10 or len(recipients)>20:
+    if not isinstance(users,list) or not users or len(users)>10:
         return None,[]
-    # Match the caller to one merchant and enforce each agent's document permissions.
-    matches=[r.name for r in frappe.get_all("Master Data",fields=["name","cell_number","business_phone_number"])
-        if recipient in {p.normalize(r.cell_number),p.normalize(r.business_phone_number)}]
-    if len(matches)!=1:
+    # Live calls are limited to uniquely registered merchant callers, not a test list.
+    if live_enabled():
+        match=chat.merchant_index([recipient]).get(recipient)
+    else:
+        if not isinstance(recipients,list) or recipient not in recipients or len(recipients)>20:
+            return None,[]
+        matches=[r.name for r in frappe.get_all("Master Data",fields=["name","cell_number","business_phone_number"])
+            if recipient in {p.normalize(r.cell_number),p.normalize(r.business_phone_number)}]
+        match=matches[0] if len(matches)==1 else None
+    if not match:
         return None,[]
-    doc=frappe.get_doc("Master Data",matches[0])
+    doc=frappe.get_doc("Master Data",match)
     allowed=[]
     for user in dict.fromkeys(users):
         a=cfg.get("agents",{}).get(user,{})
@@ -68,7 +78,8 @@ def incoming():
         return chat.forbidden()
     caller=form.get("From","")
     recipient=caller[9:] if caller.startswith("whatsapp:") else ""
-    if not enabled() or not p.configured(c,"whatsapp") or not NUMBER.fullmatch(recipient) or form.get("To")!="whatsapp:"+c["business_number"] or not p.CA.fullmatch(form.get("CallSid","")):
+    configured=chat.chat_configured(c,"whatsapp") if live_enabled() else p.configured(c,"whatsapp")
+    if not enabled() or not configured or not NUMBER.fullmatch(recipient) or recipient==c["business_number"] or form.get("To")!="whatsapp:"+c["business_number"] or not p.CA.fullmatch(form.get("CallSid","")):
         response.reject()
         return xml_response(response)
     reserved=False
@@ -148,3 +159,15 @@ def result():
     response=VoiceResponse()
     response.hangup()
     return xml_response(response)
+
+
+def reconcile_pending():
+    """Release only provider-confirmed ended WhatsApp call slots."""
+    if not enabled():
+        return {"checked":0,"released":0,"held":0}
+    c=chat.config()
+    configured=chat.chat_configured(c,"whatsapp") if live_enabled() else p.configured(c,"whatsapp")
+    if not configured:
+        return {"checked":0,"released":0,"held":0}
+    with p.store(chat.private()) as db:
+        return p.reconcile_calls(db,c,get_json)
