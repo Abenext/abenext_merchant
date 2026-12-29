@@ -100,11 +100,11 @@
   function whatsappFeatures(root){
     const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
     $("<h5>").text(__("WhatsApp Feature Settings")).appendTo(box);
-    $("<p>").addClass("text-muted small").text(__("Save requested test features here. Actual activation requires separate server review and deployment. No unrestricted live traffic is enabled by this panel.")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Save requested features here. Effective live activation is controlled separately by the site administrator.")).appendTo(box);
     const rows=$("<div>").appendTo(box);
     const details=$("<div>").addClass("small text-muted mt-2").appendTo(box);
     const note=$("<div>").addClass("small mt-2").attr("role","status").appendTo(box);
-    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2 mt-2").text(__("Save Test Preferences")).prop("disabled",true).appendTo(box);
+    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2 mt-2").text(__("Save Feature Preferences")).prop("disabled",true).appendTo(box);
     const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2").text(__("Refresh Activation Status")).appendTo(box);
     const items=[["chat","WhatsApp Chat"],["voice","WhatsApp Voice Calling"],["media","Receive Multimedia"],["outgoing_media","Send Multimedia"],["recording","Voice Notes"]];
     const controls={},effective={};
@@ -114,7 +114,7 @@
       const check=$("<input>").attr({type:"checkbox",id:"wa-test-pref-"+key}).prop("disabled",true).appendTo(row);
       const copy=$("<div>").css("flex",1).appendTo(row);
       $("<label>").attr("for","wa-test-pref-"+key).addClass("font-weight-bold mb-0").text(__(label)).appendTo(copy);
-      $("<div>").addClass("small text-muted").text(__("Requested test preference")).appendTo(copy);
+      $("<div>").addClass("small text-muted").text(__("Requested feature preference")).appendTo(copy);
       effective[key]=$("<span>").addClass("small").text(__("Not checked")).appendTo(row);
       controls[key]=check;
     }
@@ -146,7 +146,8 @@
         effective[key].text(flags[key]===true?__("Effective: ON"):__("Effective: OFF")).css("color",flags[key]===true?"#15803d":"#64748b");
       }
       details.empty();
-      $("<div>").text(__("Mode: Authorized test only")).appendTo(details);
+      $("<div>").text(__(data.live_chat?"Chat mode: Live · authorized users":"Chat mode: Authorized test only")).appendTo(details);
+      $("<div>").text(__(data.live_voice?"Voice mode: Live · registered merchants":"Voice mode: Authorized test only")).appendTo(details);
       $("<div>").text(__("Routing: First available agent")).appendTo(details);
       if(data.chat_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Chat webhook (POST)")+": "+data.chat_webhook).appendTo(details);
       if(data.voice_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Voice webhook (POST)")+": "+data.voice_webhook).appendTo(details);
@@ -162,7 +163,7 @@
     save.on("click",()=>{
       if(busy||!loaded||!validate())return;
       const flags=values();
-      frappe.confirm(__("Save these test preferences? This does not enable live traffic or change the site flags."),async()=>{
+      frappe.confirm(__("Save these feature preferences? This does not change the effective activation or site flags."),async()=>{
         if(busy)return;setBusy(true);
         try{
           const result=await rpc("save_whatsapp_activation",{flags:JSON.stringify(flags),confirm:"SAVE TEST PREFERENCES"});
@@ -180,16 +181,18 @@
   function whatsappAgents(root){
     const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
     $("<h5>").text(__("WhatsApp Voice — Agent Assignments")).appendTo(box);
-    $("<p>").addClass("text-muted small").text(__("Select existing incoming agents and authorized test callers. Only first-available routing is supported; local presence is not provider verification.")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Select eligible incoming agents. Live voice accepts registered merchant callers; test mode requires an explicit caller list.")).appendTo(box);
     const summary=$("<div>").addClass("font-weight-bold mb-2").attr("role","status").appendTo(box);
     const rows=$("<div>").addClass("mb-3").appendTo(box);
-    $("<label>").text(__("Authorized test caller numbers — one per line")).appendTo(box);
+    const callerLabel=$("<label>").text(__("Authorized test caller numbers — one per line")).appendTo(box);
     const numbers=$("<textarea>").attr({rows:4,placeholder:"+15550101234","aria-label":__("Authorized test caller numbers")}).addClass("form-control mb-2").appendTo(box);
     const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2").text(__("Save WhatsApp Assignments")).prop("disabled",true).appendTo(box);
     const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Refresh Status")).appendTo(box);
     const note=$("<div>").addClass("small text-muted mt-2").appendTo(box);
-    let pending=false,editable=false;
+    let pending=false,editable=false,liveVoice=false;
     function draw(data){
+      liveVoice=!!data.live_voice;
+      callerLabel.text(__(liveVoice?"Test caller numbers (not required in live mode)":"Authorized test caller numbers — one per line"));
       editable=!!data.sender_configured&&!data.voice_pilot_enabled&&!data.active_slots;
       summary.empty();
       $("<strong>").text(__("Reserved call slots")+": "+data.active_slots+" / "+data.limit).css("color",data.active_slots>=data.limit?"#b91c1c":"#15803d").appendTo(summary);
@@ -223,7 +226,7 @@
       if(pending||!editable)return;
       const users=rows.find("input:checked").map(function(){return this.value;}).get();
       const recipients=String(numbers.val()||"").split(/[\s,]+/).filter(Boolean);
-      if(!users.length||!recipients.length)return frappe.msgprint(__("Select agents and enter test caller numbers."));
+      if(!users.length||(!liveVoice&&!recipients.length))return frappe.msgprint(__("Select agents and enter test caller numbers if using test mode."));
       pending=true;save.prop("disabled",true);reload.prop("disabled",true);
       try{
         draw(await rpc("save_whatsapp_voice_assignments",{users:JSON.stringify(users),recipients:JSON.stringify(recipients)}));
@@ -253,8 +256,8 @@
       field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
       field("sender_sid","WhatsApp Sender SID (XE...)","Data",{reqd:1,default:s.whatsapp_sender_sid}),
       field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid}),
-      field("test_user","Authorized Chat Test User","Link",{options:"User",default:s.whatsapp_test_user}),
-      field("test_recipient","Authorized Chat Test Recipient","Data",{default:s.whatsapp_test_recipient})
+      field("test_user","Legacy Test User (optional for live)","Link",{options:"User",default:s.whatsapp_test_user}),
+      field("test_recipient","Legacy Test Recipient (optional for live)","Data",{default:s.whatsapp_test_recipient})
     ],"save_whatsapp",again);
     const wa=panel(frm,"whatsapp");
     const waBox=$("<div>").addClass("border rounded p-3 mt-3").appendTo(wa);
@@ -268,7 +271,7 @@
         waStatus.empty();
         $("<strong>").css("color",result.verified?"#15803d":"#b45309").text(__("Sender")+": "+result.status).appendTo(waStatus);
         $("<div>").text(__("Voice application")+": "+(result.voice_application_configured?__("Configured at provider"):__("Not configured"))).appendTo(waStatus);
-        $("<div>").addClass("text-muted").text(__("ERP chat and voice transport: not activated")).appendTo(waStatus);
+        $("<div>").addClass("text-muted").text(__("Provider verification only; check effective activation below")).appendTo(waStatus);
       }catch(e){waStatus.text(__("Unable to check sender status."));}
       finally{verifyButton.prop("disabled",false);}
     });
@@ -283,7 +286,7 @@
       ["Voice credentials",s.voice_configured?"Configured":"Not configured"],
       ["Calling",s.voice_enabled?"Enabled":"Disabled"],
       ["Unrestricted live calls",s.live_calls?"Enabled":"Disabled"],
-      ["WhatsApp",s.whatsapp_sender_sid?"Sender saved — check online status; transport pending":s.whatsapp_configured?"Legacy settings — sender verification required":"Not configured"],
+      ["WhatsApp",s.whatsapp_sender_sid?"Sender saved — check effective activation":s.whatsapp_configured?"Legacy settings — sender verification required":"Not configured"],
       ["Incoming POST webhook",s.incoming_url],["Outgoing POST webhook",s.outgoing_url]
     ]){
       const row=$("<div>").addClass("mb-2").appendTo(list);
