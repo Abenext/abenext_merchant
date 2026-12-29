@@ -201,7 +201,7 @@
     const tools=dialog.fields_dict.dialer_tools?.$wrapper;
     if(tools){
       tools.find("[data-action=mute]").prop("disabled",!live).attr("aria-pressed",String(!!(live&&call.isMuted()))).find(".abenext-tool-label").text(live&&call.isMuted()?__("Unmute"):__("Mute"));
-      tools.find("[data-action=conference],[data-action=hold]").prop("disabled",!live||whatsapp);
+      tools.find("[data-action=conference],[data-action=transfer],[data-action=hold]").prop("disabled",!live||whatsapp);
       tools.find("[data-action=record]").prop("disabled",whatsapp||!!call&&!live);
       tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
     }
@@ -216,7 +216,8 @@
     mute:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
     hold:'<path d="M9 5v14M15 5v14" stroke-width="3"/>',
     record:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
-    conference:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
+    transfer:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
+    conference:'<circle cx="12" cy="7" r="3"/><path d="M6 20v-2a6 6 0 0 1 12 0v2M4 6a3 3 0 0 0 0 6m16-6a3 3 0 0 1 0 6M2 20v-3a4 4 0 0 1 3-4m17 7v-3a4 4 0 0 0-3-4"/>',
     keypad:'<circle cx="6" cy="5" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="18" cy="5" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="6" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="18" cy="19" r="1"/>',
     followup:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/>',
     audio:'<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v4h4v-7H3m18 3v4h-4v-7h4"/>',
@@ -251,7 +252,8 @@
       frappe.show_alert(result.hold?__("Customer on hold"):__("Customer resumed"));
     });
     add("keypad","Keypad",()=>dialog.fields_dict.inline_keypad.$wrapper.find(".abenext-inline-keypad").toggle());
-    add("conference","Transfer",conferenceControls);
+    add("transfer","Transfer",()=>conferenceControls("transfer"));
+    add("conference","Conference",()=>conferenceControls("conference"));
     add("record","Record",async()=>{
       if(!call){await showRecordingPreferences();return;}
       const connection=call;
@@ -512,7 +514,7 @@
     catch (error) { registered=false;scheduleReconnect();throw error; }
     if(registered&&!call)status("Ready");
   }
-  async function conferenceControls() {
+  async function conferenceControls(mode) {
     if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
     const connection=call;
     const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
@@ -568,7 +570,7 @@
         {fieldtype:"Section Break",label:"Call Controls"}
       );
     }
-    const panel=new frappe.ui.Dialog({title:"Conference Controls",fields:[
+    const panel=new frappe.ui.Dialog({title:mode==="transfer"?"Transfer / Conference Controls":"Conference Controls",fields:[
       ...externalFields,
       {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
         const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
