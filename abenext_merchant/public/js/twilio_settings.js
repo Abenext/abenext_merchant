@@ -19,12 +19,12 @@
     const data=await rpc("assignments");
     const isAgent=kind==="agents";
     const root=host.empty();
-    $("<p>").addClass("text-muted").text(data.voice_enabled?__("Calling is enabled. Finish active calls and disable calling before editing."):__("Configure credentials once, then manage assignments here.")).appendTo(root);
+    $("<p>").addClass("text-muted").text(isAgent?__("Manage agents without disabling calling. Close the selected agent’s dialer and finish their calls before editing or removing."):data.voice_enabled?__("Calling is enabled. Finish active calls and disable calling before editing numbers."):__("Configure credentials once, then manage assignments here.")).appendTo(root);
     const refresh=()=>assignmentPanel(kind,host).catch(()=>frappe.msgprint(__("Unable to reload assignments.")));
     const edit=(item)=>{
       if(isAgent){
         if(!data.numbers.length)return frappe.msgprint(__("Configure a calling number first."));
-        const fields=[field("user","ERP User","Link",{options:"User",reqd:1,default:item?.user||"",read_only:!!item}),
+        const fields=[field("user","ERP User","Link",{options:"User",reqd:1,default:item?.user||"",read_only:!!item,get_query:()=>({filters:{enabled:1,user_type:"System User"}})}),
           field("enabled","Enabled","Check",{default:item?Number(item.enabled):1}),
           field("incoming","Incoming Calls","Check",{default:item?Number(item.incoming):1}),
           field("outgoing","Outgoing Calls","Check",{default:item?Number(item.outgoing):1}),
@@ -50,10 +50,10 @@
     const yes=x=>x?__("Yes"):__("No");
     for(const item of rows){
       const row=$("<tr>").appendTo(body);
-      const values=isAgent?[item.user,item.numbers.join(", "),yes(item.incoming),yes(item.outgoing),yes(item.enabled)]:[item.number,item.phone_sid,item.primary?__("Primary"):__("Additional")];
+      const values=isAgent?[item.full_name?`${item.full_name} (${item.user})`:item.user+(item.user_exists===false?" — "+__("User renamed or missing"):""),item.numbers.join(", "),yes(item.incoming),yes(item.outgoing),yes(item.enabled)]:[item.number,item.phone_sid,item.primary?__("Primary"):__("Additional")];
       values.forEach(v=>$("<td>").text(v).appendTo(row));
       const actions=$("<td>").appendTo(row);
-      if(!data.voice_enabled&&(isAgent||!item.primary)){
+      if(isAgent||(!data.voice_enabled&&!item.primary)){
         $("<button>").attr("type","button").addClass("btn btn-default btn-xs mr-2").text(__("Edit")).appendTo(actions).on("click",()=>edit(item));
         $("<button>").attr("type","button").addClass("btn btn-default btn-xs").text(__("Remove")).appendTo(actions).on("click",()=>frappe.confirm(__("Remove this assignment?"),async()=>{
           try{await rpc(isAgent?"remove_agent":"remove_number",isAgent?{user:item.user}:{number:item.number});refresh();}catch(e){}
@@ -61,7 +61,7 @@
       }
     }
     if(!rows.length)$("<p>").addClass("text-muted").text(__("No records yet.")).appendTo(root);
-    if(!data.voice_enabled&&data.voice_configured)$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text(__(isAgent?"Add Agent":"Add Calling Number")).appendTo(root).on("click",()=>edit());
+    if((isAgent||!data.voice_enabled)&&data.voice_configured)$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mt-2").text(__(isAgent?"Add Agent":"Add Calling Number")).appendTo(root).on("click",()=>edit());
   }
   const manager=()=>frappe.session.user==="Administrator"||(frappe.user_roles||frappe.boot?.user?.roles||[]).includes("System Manager");
   const panel=(frm,key)=>frm.fields_dict[key+"_panel"].$wrapper;

@@ -232,15 +232,21 @@ def assignment_snapshot(v,p):
 @frappe.whitelist(methods=["POST"])
 def assignments():
     require_manager()
-    return assignment_snapshot(read_private("voice.json"),load_config(frappe.get_site_path("private")))
+    result = assignment_snapshot(read_private("voice.json"),load_config(frappe.get_site_path("private")))
+    for agent in result["agents"]:
+        row = frappe.db.get_value("User", agent["user"], ["full_name", "enabled"], as_dict=True)
+        agent["full_name"] = row.full_name if row else ""
+        agent["user_exists"] = bool(row)
+        agent["user_enabled"] = bool(row and row.enabled)
+    return result
 
-def editable_config():
+def editable_config(agent_only=False):
     v=read_private("voice.json")
     p=load_config(frappe.get_site_path("private"))
     if not p or not v.get("api_key_sid"):
         frappe.throw("Configure account and calling credentials first.")
-    if v.get("enabled") is True or v.get("live_calls") is True:
-        frappe.throw("Disable calling and finish active calls before editing assignments.")
+    if not agent_only and (v.get("enabled") is True or v.get("live_calls") is True):
+        frappe.throw("Disable calling and finish active calls before editing numbers.")
     return v,p
 
 @frappe.whitelist(methods=["POST"])
@@ -272,6 +278,43 @@ def remove_number(number):
         write_private("voice.json",v)
         return assignment_snapshot(v,p)
 
+def require_idle_agent(user, provider, config):
+    """Caller holds the agent presence lock. Fail closed on provider lookup errors."""
+    import time
+    from .voice_presence import load, durable_counts
+    w = read_private("whatsapp.json")
+    selected = w.get("voice_test_agents") or ([w["test_user"]] if w.get("test_user") else [])
+    if user in selected:
+        snapshot = whatsapp_voice_snapshot()
+        if snapshot["voice_pilot_enabled"] or snapshot["active_slots"]:
+            frappe.throw("Finish WhatsApp calls and disable the WhatsApp voice pilot before changing a selected WhatsApp agent.")
+    from .voice_access import identity
+    from .voice_provider_busy import check
+    state = load(user, time.time())
+    active, inviting = durable_counts(user)
+    if state["devices"] or state["owner"] or active or inviting:
+        frappe.throw("Close this agent's dialer on all devices and finish active calls before changing the assignment.")
+    if config.get("enabled") is True or config.get("live_calls") is True:
+        if check(provider, "client:" + identity(user), include_pending=True):
+            frappe.throw("Agent has a pending call or Twilio call status cannot be verified. Retry when idle.")
+
+def verify_live_agent_numbers(provider, config, numbers):
+    if config.get("enabled") is not True:
+        return
+    from twilio.rest import Client
+    from twilio.http.http_client import TwilioHttpClient
+    candidates = dict(config.get("business_numbers", {}))
+    candidates[provider["business_number"]] = provider["phone_number_sid"]
+    expected = base_url() + "/api/method/abenext_merchant.support.voice_webhooks.incoming"
+    try:
+        client = Client(provider["account_sid"], provider["auth_token"], http_client=TwilioHttpClient(timeout=5))
+        for n in numbers:
+            row = client.incoming_phone_numbers(candidates[n]).fetch()
+            if row.account_sid != provider["account_sid"] or row.phone_number != n or not row.capabilities.get("voice") or row.voice_url != expected or row.voice_method != "POST" or row.voice_application_sid:
+                raise ValueError("Number webhook mismatch")
+    except Exception:
+        frappe.throw("Verify each assigned number's incoming POST webhook before changing live assignments.")
+
 @frappe.whitelist(methods=["POST"])
 def save_agent(user,numbers,enabled=1,incoming=1,outgoing=1):
     require_manager()
@@ -279,10 +322,11 @@ def save_agent(user,numbers,enabled=1,incoming=1,outgoing=1):
         numbers=frappe.parse_json(numbers)
     if not isinstance(numbers,list) or not numbers or len(numbers)>20 or any(not isinstance(n,str) or not NUMBER.fullmatch(n) for n in numbers):
         frappe.throw("Select valid assigned numbers.")
-    if not isinstance(user,str) or user=="Guest" or not frappe.db.get_value("User",user,"enabled"):
-        frappe.throw("Select an enabled ERP user.")
+    if not isinstance(user,str) or user=="Guest" or not frappe.db.get_value("User",user,"enabled") or (user != "Administrator" and frappe.db.get_value("User",user,"user_type") != "System User"):
+        frappe.throw("Select an enabled ERP System User.")
+    from .voice_presence import lock
     with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
-        v,p=editable_config()
+        v,p=editable_config(agent_only=True)
         from .voice_numbers import verified_numbers
         if not set(numbers).issubset(verified_numbers(p,v)):
             frappe.throw("Assigned numbers must be verified.")
@@ -291,17 +335,31 @@ def save_agent(user,numbers,enabled=1,incoming=1,outgoing=1):
         row.update(enabled=str(enabled)=="1",incoming=str(incoming)=="1",outgoing=str(outgoing)=="1",numbers=sorted(set(numbers)))
         if row["enabled"] and not (row["incoming"] or row["outgoing"]):
             frappe.throw("Select at least one calling direction.")
-        agents[user]=row
-        write_private("voice.json",v)
+        if row == agents.get(user):
+            return assignment_snapshot(v,p)
+        if row["enabled"]:
+            verify_live_agent_numbers(p,v,row["numbers"])
+        with lock(user):
+            require_idle_agent(user,p,v)
+            agents[user]=row
+            write_private("voice.json",v)
         return assignment_snapshot(v,p)
 
 @frappe.whitelist(methods=["POST"])
 def remove_agent(user):
     require_manager()
+    if not isinstance(user,str) or not user or len(user)>320 or user=="Guest":
+        frappe.throw("Invalid agent.")
+    from .voice_presence import lock
     with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
-        v,p=editable_config()
-        v.setdefault("agents",{}).pop(user,None)
-        write_private("voice.json",v)
+        v,p=editable_config(agent_only=True)
+        agents=v.setdefault("agents",{})
+        if user not in agents:
+            return assignment_snapshot(v,p)
+        with lock(user):
+            require_idle_agent(user,p,v)
+            agents.pop(user,None)
+            write_private("voice.json",v)
         return assignment_snapshot(v,p)
 
 
