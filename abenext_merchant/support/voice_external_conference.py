@@ -52,3 +52,67 @@ def invite(root_call_sid, destination, confirm=None):
                 "customer_call_sid":customer,"destination":destination,
                 "target_call_sid":sid(leg.call_sid,"CA")})
             return {"status":"invited"}
+
+
+def external_state(client,provider,state,journal):
+    if not journal or journal.get("status") not in ("external_invited","external_removing"):
+        return "uncertain" if journal and journal.get("status")=="external_uncertain" else "none"
+    if (journal.get("source_user"),journal.get("source_call_sid"),journal.get("customer_call_sid"),journal.get("conference_sid"))!=(state.agent,state.agent_call_sid,state.customer_call_sid,state.conference_sid):
+        raise ValueError("Invitation ownership mismatch")
+    target=sid(journal.get("target_call_sid"),"CA")
+    if target in (state.agent_call_sid,state.customer_call_sid):
+        raise ValueError("Invalid external participant")
+    leg=client.calls(target).fetch()
+    if leg.sid!=target or leg.account_sid!=provider["account_sid"] or leg.to!=journal["destination"] or call_from(leg)!=state.business_number:
+        raise ValueError("External leg mismatch")
+    from .voice_transfer_policy import TERMINAL
+    if leg.status in TERMINAL:
+        return "ended"
+    if leg.status!="in-progress":
+        return "ringing"
+    members=client.conferences(state.conference_sid).participants.list(limit=10)
+    return "connected" if any(m.call_sid==target and m.conference_sid==state.conference_sid and m.status=="connected" for m in members) else "connecting"
+
+@frappe.whitelist(methods=["POST"])
+def status(root_call_sid):
+    root=sid(root_call_sid,"CA")
+    with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
+        provider,_,agent,_=agent_access()
+        client,state=context(root)
+        require_current(state)
+        authorize(client,state)
+        journal=pending(root)
+        result=external_state(client,provider,state,journal)
+        if result=="ended":
+            from .voice_transfer_state import clear
+            clear(root)
+        return {"status":result,"destination":journal.get("destination") if result!="none" and journal else None,
+            "enabled":bool(frappe.conf.get("merchant_external_conference_enabled") in (1,"1",True) and agent.get("outgoing") is True)}
+
+@frappe.whitelist(methods=["POST"])
+def remove(root_call_sid,confirm=None):
+    root=sid(root_call_sid,"CA")
+    if confirm!="REMOVE PARTICIPANT":
+        frappe.throw("Explicit removal confirmation required.")
+    with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
+        provider,_,_,_=agent_access()
+        client,state=context(root)
+        require_current(state)
+        authorize(client,state)
+        journal=pending(root)
+        result=external_state(client,provider,state,journal)
+        if result in ("none","uncertain"):
+            frappe.throw("No verified external participant can be removed.")
+        from .voice_transfer_state import save,clear
+        if result!="ended":
+            target=sid(journal["target_call_sid"],"CA")
+            journal["status"]="external_removing"
+            save(root,journal)
+            leg=client.calls(target).fetch()
+            from .voice_transfer_policy import TERMINAL
+            if leg.status not in TERMINAL:
+                client.calls(target).update(status="completed" if leg.status=="in-progress" else "canceled")
+            if external_state(client,provider,state,journal)!="ended":
+                return {"status":"removal_pending"}
+        clear(root)
+        return {"status":"removed"}
