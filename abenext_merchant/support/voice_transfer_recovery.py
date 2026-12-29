@@ -68,6 +68,36 @@ def reconcile():
                 cf=client.conferences(sid(state.conference_sid,"CF")).fetch()
                 if cf.account_sid!=provider["account_sid"] or cf.friendly_name!="aripay-"+sid(state.root_call_sid,"CA"):
                     continue
+                if transfer.get("status") in ("external_invited","external_removing"):
+                    # Only the persisted and independently verified external leg
+                    # may be disconnected. Never mutate either original leg.
+                    from abenext_merchant.support.voice_external_conference import external_state
+                    result=external_state(client,provider,state,transfer)
+                    if result=="ended":
+                        clear(row.name)
+                        continue
+                    agent=client.calls(sid(state.agent_call_sid,"CA")).fetch()
+                    customer=client.calls(sid(state.customer_call_sid,"CA")).fetch()
+                    if agent.account_sid!=provider["account_sid"] or customer.account_sid!=provider["account_sid"]:
+                        continue
+                    if agent.sid!=state.agent_call_sid or customer.sid!=state.customer_call_sid:
+                        continue
+                    if "client:"+identity(state.agent) not in (call_from(agent),agent.to):
+                        continue
+                    if cf.status=="completed" or agent.status in TERMINAL or customer.status in TERMINAL:
+                        target=sid(transfer["target_call_sid"],"CA")
+                        leg=client.calls(target).fetch()
+                        if leg.sid!=target or leg.account_sid!=provider["account_sid"] or leg.to!=transfer["destination"] or call_from(leg)!=state.business_number:
+                            continue
+                        if leg.status not in TERMINAL:
+                            client.calls(target).update(status="completed" if leg.status=="in-progress" else "canceled")
+                        if external_state(client,provider,state,transfer)=="ended":
+                            clear(row.name)
+                    continue
+                if transfer.get("status")=="external_uncertain":
+                    # Do not discard an unverified invitation or guess its SID,
+                    # even if the original conference has ended.
+                    continue
                 if cf.status=="completed":
                     clear(row.name)
                     continue
