@@ -48,7 +48,7 @@
       if(pending){dirty=true;return;}
       pending=true;dirty=false;clearTimeout(timer);
       try{
-        const data=await twilio("history",{merchant:item.merchant});
+        const data=await twilio("history",{merchant:item.merchant,recipient:item.recipient});
         if(closed)return;
         rows=Array.isArray(data.calls)?data.calls:[];
         note.text(__("Latest 30 calls · provider outcome or pending verification"));
@@ -62,7 +62,7 @@
     pane.show();draw();refresh();
   }
   async function pilotChat(item){
-    const pane=new frappe.ui.Dialog({title:__("WhatsApp Chat — Twilio Test"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"},{fieldname:"reply",label:__("Reply"),fieldtype:"Small Text"}]});
+    const pane=new frappe.ui.Dialog({title:__(item.live?"WhatsApp Chat":"WhatsApp Chat — Twilio Test"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"},{fieldname:"reply",label:__("Reply"),fieldtype:"Small Text"}]});
     const root=pane.fields_dict.body.$wrapper;
     $("<div>").addClass("font-weight-bold mb-2").text(item.merchant+" · "+item.recipient).appendTo(root);
     const note=$("<p>").addClass("text-muted").appendTo(root);
@@ -157,6 +157,7 @@
       try{
         const form=new FormData();
         form.append("merchant",item.merchant);
+        form.append("recipient",item.recipient);
         form.append("request_id",pending.id);
         form.append("voice_note",pending.voice?"1":"0");
         form.append("file",pending.blob,pending.voice?"voice-note":pending.blob.name||"attachment");
@@ -177,7 +178,7 @@
       if(!items.length)return;
       $("<h6>").text(__("Received attachments")).appendTo(attachments);
       for(const a of items){
-        const url="/api/method/abenext_merchant.support.twilio_whatsapp_chat.download_media?"+new URLSearchParams({merchant:item.merchant,message_id:a.message_id,media_id:a.media_id});
+        const url="/api/method/abenext_merchant.support.twilio_whatsapp_chat.download_media?"+new URLSearchParams({merchant:item.merchant,recipient:item.recipient,message_id:a.message_id,media_id:a.media_id});
         const row=$("<div>").addClass("border rounded p-2 mb-2").appendTo(attachments);
         $("<span>").addClass("mr-2").text(a.mime).appendTo(row);
         $("<a>").addClass("btn btn-default btn-xs mr-2").attr({href:url,download:"",rel:"noopener"}).text(__("Download")).appendTo(row);
@@ -204,7 +205,7 @@
       busy=true;dirty=false;
       clearTimeout(timer);
       try{
-        const data=await twilio("history",{merchant:item.merchant});
+        const data=await twilio("history",{merchant:item.merchant,recipient:item.recipient});
         if(closed)return;
         const nearBottom=list[0].scrollHeight-list[0].scrollTop-list[0].clientHeight<80;
         const oldTop=list[0].scrollTop;
@@ -229,7 +230,7 @@
       busy=true;pane.disable_primary_action();
       try{
         const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
-        const result=await twilio("send_text",{merchant:item.merchant,channel:"whatsapp",body,request_id});
+        const result=await twilio("send_text",{merchant:item.merchant,recipient:item.recipient,channel:"whatsapp",body,request_id});
         frappe.show_alert({message:__("Message status: ")+String(result.status||"unknown"),indicator:result.status==="accepted"?"green":"orange"});
         if(result.status==="accepted")pane.set_value("reply","");
       }catch(e){frappe.msgprint(__("Send not confirmed. Check history before retrying."));}
@@ -269,8 +270,19 @@
       dialog=new frappe.ui.Dialog({title:__("WhatsApp Inbox"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"}]});
       const root=dialog.fields_dict.body.$wrapper;
       $("<p>").addClass("text-muted").text(__("Recent verified merchant conversations")).appendTo(root);
-      if(pilot.allowed)$("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("Twilio Test Chat")+" · "+pilot.merchant+" · "+pilot.recipient).appendTo(root).on("click",()=>{dialog.hide();pilotChat(pilot);});
-      if(pilot.allowed)$("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("WhatsApp Call History")).appendTo(root).on("click",()=>{dialog.hide();pilotCalls(pilot);});
+      if(pilot.allowed&&pilot.live){
+        if(!(pilot.conversations||[]).length)$("<p>").addClass("text-muted").text(__("No conversations yet. A registered merchant can message your WhatsApp business number to start a conversation.")).appendTo(root);
+        for(const thread of pilot.conversations||[]){
+          const item={...thread,live:true};
+          const row=$("<div>").addClass("border rounded p-2 mb-2 d-flex align-items-center").css("gap","8px").appendTo(root);
+          const chatButton=$("<button>").attr("type","button").addClass("btn btn-default text-left").css({flex:1,minWidth:0,overflowWrap:"anywhere"}).text((item.name||item.merchant)+" · "+item.recipient).appendTo(row);
+          chatButton.on("click",()=>{dialog.hide();pilotChat(item);});
+          $("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Calls")).appendTo(row).on("click",()=>{dialog.hide();pilotCalls(item);});
+        }
+      }else if(pilot.allowed){
+        $("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("Twilio Test Chat")+" · "+pilot.merchant+" · "+pilot.recipient).appendTo(root).on("click",()=>{dialog.hide();pilotChat(pilot);});
+        $("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-3").text(__("WhatsApp Call History")).appendTo(root).on("click",()=>{dialog.hide();pilotCalls(pilot);});
+      }
       if(!pilot.allowed&&!(data.conversations||[]).length)$("<p>").text(__("No conversations available.")).appendTo(root);
       for(const item of data.conversations||[]){
         $("<button>").attr("type","button").addClass("btn btn-default btn-block text-left mb-2").text(item.merchant+" · +"+item.recipient+(item.unread?" ("+item.unread+" unread)":"")).appendTo(root).on("click",()=>chat(item));
