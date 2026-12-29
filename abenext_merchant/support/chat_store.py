@@ -127,3 +127,13 @@ def opted_out(db, merchant, phone_id, recipient):
       ORDER BY CAST(json_extract(payload,'$.timestamp') AS INTEGER) DESC,rowid DESC LIMIT 1""",
       (merchant,phone_id,recipient,int(time.time()))).fetchone()
     return bool(row and row[0]=="stop")
+
+
+def call_test_recipients(conf):
+    """Explicit test allowlist; legacy single recipient remains supported."""
+    values=conf.get("merchant_whatsapp_call_test_recipients", [])
+    if not isinstance(values,(list,tuple)) or len(values)>3:
+        return set()
+    if not values:
+        values=[conf.get("merchant_whatsapp_call_test_recipient")]
+    return {number for value in values if (number:=registered_number(value))}

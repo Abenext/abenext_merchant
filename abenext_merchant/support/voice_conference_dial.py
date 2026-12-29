@@ -50,7 +50,9 @@ def customer_wait_twiml(root_call_sid, cfg):
     # Dial timeLimit bounds the whole conference leg, not just queue waiting.
     response.dial(time_limit=operational_settings()["max_call_seconds"]).conference("aripay-"+sid(root_call_sid,"CA"),
         start_conference_on_enter=False,end_conference_on_exit=True,
-        wait_url=wait_url,wait_method="POST",beep="false")
+        wait_url=wait_url,wait_method="POST",beep="false",
+        status_callback=audio_url(base+"/api/method/abenext_merchant.support.voice_queue_events.conference_join"),
+        status_callback_method="POST",status_callback_event="join")
     return response
 
 def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, business_number, user):
@@ -64,8 +66,13 @@ def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, 
         raise ValueError("Conference mismatch")
     from abenext_merchant.support.voice_settings import operational_settings
     callback = audio_url(cfg.get("public_base_url","").rstrip("/")+"/api/method/abenext_merchant.support.voice_queue_events.invitation")
+    customer=client.calls(root).fetch()
+    caller=normalize_number(call_from(customer))
+    if customer.sid!=root or customer.account_sid!=provider["account_sid"] or customer.direction!="inbound" or normalize_number(customer.to)!=business_number:
+        raise ValueError("Incoming customer identity mismatch")
+    # Client invitation displays the verified original inbound caller ID.
     return client.conferences(cf).participants.create(
-        from_=business_number,to="client:"+identity(user),beep="false",
+        from_=caller or business_number,to="client:"+identity(user),beep="false",
         start_conference_on_enter=True,end_conference_on_exit=False,
         timeout=operational_settings()["ring_timeout_seconds"],
         status_callback=callback,status_callback_method="POST",

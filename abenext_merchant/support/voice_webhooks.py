@@ -6,6 +6,14 @@ from abenext_merchant.support.voice_access import settings, identity
 from abenext_merchant.support.voice_crm import normalize_number
 from abenext_merchant.support.voice_numbers import verified_numbers
 
+def conference_route_allowed(cfg, remote_number):
+    """Optional pilot restriction; preserve legacy routing when not configured."""
+    if "conference_pilot_numbers" not in cfg:
+        return True
+    allowed=cfg.get("conference_pilot_numbers")
+    return isinstance(allowed,list) and bool(remote_number) and remote_number in allowed
+
+
 def request_data(endpoint, module="voice_webhooks"):
     from twilio.request_validator import RequestValidator
     provider, cfg = settings()
@@ -63,7 +71,7 @@ def outgoing():
         frappe.logger("abenext_voice", allow_site=True).error("Outgoing denied: %s; call=%s", denial, root)
         response.say("This call is not authorized.")
         response.hangup()
-    elif cfg.get("conference_outgoing_enabled") is True:
+    elif cfg.get("conference_outgoing_enabled") is True and conference_route_allowed(cfg,destination):
         from abenext_merchant.support.voice_outgoing import begin,enabled
         if not enabled(cfg):
             response.say("Conference calling unavailable.")
@@ -86,10 +94,11 @@ def incoming():
     from abenext_merchant.support.voice_queue import incoming_policy
     decision = incoming_policy(provider,cfg,number)
     opts=operational_settings()
-    if cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True and opts["recording_enabled"] and opts["record_incoming"] and decision["action"] in ("Ring","Queue"):
+    pilot_allowed=conference_route_allowed(cfg,normalize_number(form.get("From")))
+    if pilot_allowed and cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True and opts["recording_enabled"] and opts["record_incoming"] and decision["action"] in ("Ring","Queue"):
         from abenext_merchant.support.voice_recording_policy import consent_prompt
         return xml_response(consent_prompt(cfg["public_base_url"].rstrip("/")+"/api/method/abenext_merchant.support.voice_webhooks.incoming_consent"))
-    if decision["action"] == "Ring" and cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True:
+    if decision["action"] == "Ring" and pilot_allowed and cfg.get("conference_incoming_enabled") is True and cfg.get("queue_dispatch_enabled") is True:
         from abenext_merchant.support.voice_queue_state import enqueue
         from abenext_merchant.support.voice_conference_dial import customer_wait_twiml
         root = form.get("CallSid")
@@ -164,7 +173,7 @@ def incoming_consent():
     number=normalize_number(call.to)
     if call.account_sid!=provider["account_sid"] or call.direction!="inbound" or number not in verified_numbers(provider,cfg) or (cfg.get("live_calls") is not True and normalize_number(call_from(call)) not in cfg.get("test_destinations",[])):
         frappe.throw("Call identity mismatch",frappe.PermissionError)
-    if cfg.get("conference_incoming_enabled") is not True or cfg.get("queue_dispatch_enabled") is not True:
+    if cfg.get("conference_incoming_enabled") is not True or cfg.get("queue_dispatch_enabled") is not True or not conference_route_allowed(cfg,normalize_number(call_from(call))):
         response=VoiceResponse()
         response.hangup()
         return xml_response(response)

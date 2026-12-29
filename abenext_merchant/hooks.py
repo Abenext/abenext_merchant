@@ -25,3 +25,6 @@ app_include_js = [
 
 # Gated by private voice configuration; scheduler cadence is not a precise timeout.
 scheduler_events = {"daily":["abenext_merchant.support.voice_notifications.remind_due_tasks"],"cron":{"* * * * *":["abenext_merchant.support.voice_queue_worker.run_pending","abenext_merchant.support.voice_review.run_pending","abenext_merchant.support.voice_history_events.reconcile_completed_queue"]}}
+
+# Load the standalone status renderer only for its Desk page.
+page_js = {"abenext-agent-live-status": "public/js/voice_agent_status.js"}

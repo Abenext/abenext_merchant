@@ -86,11 +86,22 @@
     }
     return data;
   }
+  let claimFailure = null;
+  function claimFailureMessage() {
+    const reason = claimFailure || "reservation_denied";
+    if (reason === "another_device_reservation") return __("Agent is busy on another device.");
+    if (reason === "active_session" || reason === "another_provider_call_active") return __("An active call exists for this agent.");
+    if (reason === "queue_invitation") return __("An incoming queue invitation is pending for this agent.");
+    if (reason === "device_not_registered") return __("Calling registration is not ready. Try again.");
+    if (/^provider_lookup_(failed|error_[0-9]+)$/.test(reason) || reason === "provider_call_identity_mismatch") return __("Unable to verify this agent’s provider call status.")+" ("+reason+")";
+    return __("Unable to reserve this call.")+" ("+reason+")";
+  }
   async function claimCall(direction) {
+    claimFailure = null;
     const token = crypto.randomUUID();
     await heartbeat(true);
     const result = await presenceRPC("claim",{reservation:token,direction});
-    if (!result.granted) return false;
+    if (!result.granted) {claimFailure = result.reason || "reservation_denied";return false;}
     reservation = token;
     return true;
   }
@@ -152,6 +163,7 @@
         finally{task.enable_primary_action();}
       }});task.show();
   }
+  const isWhatsAppCall=connection=>connection?.customParameters?.get("CallChannel")==="WhatsApp";
   function refreshHeader(){
     if(!dialog)return;
     const root=dialog.fields_dict.call_header.$wrapper;
@@ -167,7 +179,8 @@
       $("<div>").addClass("abenext-dialer-avatar").html('<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l2-5h14l2 5v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9zM5 14v6h14v-6M9 20v-4h6v4"/></svg>').appendTo(header);
       $("<div>").addClass("abenext-dialer-identity").appendTo(header);
     }
-    state.toggleClass("is-ready",ready).text(ready?__("Ready • Calling connected"):currentStatus+(connectedAt?" · "+duration:""));
+    const whatsapp=isWhatsAppCall(call);
+    state.css("color",whatsapp?"#168c53":"").toggleClass("is-ready",ready).text(whatsapp?__("WhatsApp Voice Call")+" · "+currentStatus+(connectedAt?" · "+duration:""):ready?__("Ready • Calling connected"):currentStatus+(connectedAt?" · "+duration:""));
     const identity=root.find(".abenext-dialer-identity");
     const identityKey=JSON.stringify([callerInfo,selectedMerchant?.master_data]);
     if(identity.data("identity-key")!==identityKey){
@@ -188,8 +201,8 @@
     const tools=dialog.fields_dict.dialer_tools?.$wrapper;
     if(tools){
       tools.find("[data-action=mute]").prop("disabled",!live).attr("aria-pressed",String(!!(live&&call.isMuted()))).find(".abenext-tool-label").text(live&&call.isMuted()?__("Unmute"):__("Mute"));
-      tools.find("[data-action=conference],[data-action=hold]").prop("disabled",!live);
-      tools.find("[data-action=record]").prop("disabled",!!call&&!live);
+      tools.find("[data-action=conference],[data-action=transfer],[data-action=hold]").prop("disabled",!live||whatsapp);
+      tools.find("[data-action=record]").prop("disabled",whatsapp||!!call&&!live);
       tools.find("[data-action=followup]").prop("disabled",!selectedMerchant);
     }
     dialog.$wrapper.find(".abenext-end-call").prop("disabled",!call).toggleClass("abenext-action-hidden",!call);
@@ -203,7 +216,8 @@
     mute:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/>',
     hold:'<path d="M9 5v14M15 5v14" stroke-width="3"/>',
     record:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
-    conference:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
+    transfer:'<path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4"/>',
+    conference:'<circle cx="12" cy="7" r="3"/><path d="M6 20v-2a6 6 0 0 1 12 0v2M4 6a3 3 0 0 0 0 6m16-6a3 3 0 0 1 0 6M2 20v-3a4 4 0 0 1 3-4m17 7v-3a4 4 0 0 0-3-4"/>',
     keypad:'<circle cx="6" cy="5" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="18" cy="5" r="1"/><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/><circle cx="6" cy="19" r="1"/><circle cx="12" cy="19" r="1"/><circle cx="18" cy="19" r="1"/>',
     followup:'<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7m-7 4h7"/>',
     audio:'<path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v4h4v-7H3m18 3v4h-4v-7h4"/>',
@@ -238,7 +252,8 @@
       frappe.show_alert(result.hold?__("Customer on hold"):__("Customer resumed"));
     });
     add("keypad","Keypad",()=>dialog.fields_dict.inline_keypad.$wrapper.find(".abenext-inline-keypad").toggle());
-    add("conference","Transfer",conferenceControls);
+    add("transfer","Transfer",()=>conferenceControls("transfer"));
+    add("conference","Conference",()=>conferenceControls("conference"));
     add("record","Record",async()=>{
       if(!call){await showRecordingPreferences();return;}
       const connection=call;
@@ -341,11 +356,24 @@
 
   function finishCall(connection) {
     if (call !== connection) return;
+    const endedLeg=connection.parameters?.CallSid;
+    const normalVoice=!isWhatsAppCall(connection);
     call = null;
     dismissIncoming = null;
     connectedAt = null;
     clearInterval(callTimer);
     releaseCall();
+    if(normalVoice&&/^CA[0-9a-fA-F]{32}$/.test(endedLeg||"")){
+      // The SDK disconnect is a hint only; server checks the provider and owner.
+      // A bounded retry covers eventual consistency without continuous polling.
+      const reconcile=async(attempt=0)=>{
+        try{
+          const result=await rpc("voice_session.reconcile_disconnected",{agent_call_sid:endedLeg});
+          if(!result?.completed&&attempt<1)setTimeout(()=>reconcile(attempt+1),8000);
+        }catch(e){if(attempt<1)setTimeout(()=>reconcile(attempt+1),8000);}
+      };
+      setTimeout(()=>reconcile(),2000);
+    }
     status(!registered||navigator.onLine===false?"Calling offline":busyElsewhere?"Busy on another device":"Idle");
     if(registered)refreshPresence();else scheduleReconnect();
   }
@@ -357,7 +385,7 @@
       if(call!==connection||connectedAt)return;
       dismissIncoming=null;
       connectedAt=Date.now();clearInterval(callTimer);
-      status("Connected");callTimer=setInterval(refreshHeader,1000);autoRecord(connection);
+      status("Connected");callTimer=setInterval(refreshHeader,1000);if(!isWhatsAppCall(connection))autoRecord(connection);
     };
     connection.on("accept",accepted);
     connection.on("reconnecting",()=>{if(call===connection)status("Reconnecting call");});
@@ -418,25 +446,27 @@
     device.on("incoming", incoming => {
       // ignore() is local; reject() would decline the shared identity's invitation.
       if (!registered || call || dialing || busyElsewhere) { incoming.ignore(); return; }
-      if(incoming.parameters?.From)dialog.set_value("destination",incoming.parameters.From);
+      const whatsapp=isWhatsAppCall(incoming);
+      const claimedCaller=whatsapp?incoming.customParameters.get("WhatsAppCaller"):null;
+      const number=(whatsapp&&/^\+[1-9][0-9]{7,14}$/.test(claimedCaller||"")?claimedCaller:incoming.parameters?.From)||"Unknown caller";
+      if(number!=="Unknown caller")dialog.set_value("destination",number);
       bindCall(incoming);
       startRing();
       for(const event of ["accept","reject","cancel","disconnect","error"])incoming.on(event,stopRing);
       status("Incoming call");
-      dialog.show();
-      const number=incoming.parameters?.From||"Unknown caller";
-      const popup=new frappe.ui.Dialog({title:__("Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
+      if(whatsapp)dialog.show();
+      const popup=new frappe.ui.Dialog({title:__(whatsapp?"Incoming WhatsApp Call":"Incoming Call"),fields:[{fieldname:"caller",fieldtype:"HTML"}],
         primary_action_label:__("Accept"),primary_action:async()=>{
           if (dialing || call!==incoming) return;
           dialing=true;popup.disable_primary_action();
           try {
             if (!await claimCall("incoming")) {
-              busyElsewhere=true;dismissIncoming?.();
-              frappe.msgprint(__("Agent is busy on another device."));
+              busyElsewhere=claimFailure==="another_device_reservation";dismissIncoming?.();
+              frappe.msgprint(claimFailureMessage());
               return;
             }
             if (call!==incoming || !registered) {releaseCall();return;}
-            dismissIncoming=null;popup.hide();incoming.accept();
+            dismissIncoming=null;popup.hide();incoming.accept();if(!whatsapp)dialog.show();
           } catch (_) {
             if (call===incoming) {incoming.ignore();finishCall(incoming);}
             else releaseCall();
@@ -446,12 +476,29 @@
         },
         secondary_action_label:__("Reject"),secondary_action:()=>{if(!dialing&&call===incoming){popup.hide();incoming.reject();}}});
       const root=popup.fields_dict.caller.$wrapper;
-      $("<h4>").text(number).appendTo(root);
-      const detail=$("<div>").addClass("text-muted").appendTo(root);
+      if(whatsapp){
+        $("<div>").css({color:"#168c53",fontWeight:"600",marginBottom:"8px"}).text(__("WhatsApp Voice Call")).appendTo(root);
+        popup.get_primary_btn().css({background:"#168c53",borderColor:"#168c53",color:"#fff"});
+        popup.$wrapper.find(".btn-modal-secondary").css({color:"#b91c1c"});
+      }
+      let detail;
+      if(!whatsapp){
+        popup.$wrapper.addClass("abenext-incoming-voice");
+        const body=$("<div>").addClass("abenext-incoming-card").appendTo(root);
+        $("<div>").addClass("abenext-incoming-avatar").html(dialerIcon("phone")).appendTo(body);
+        $("<div>").addClass("abenext-incoming-kicker").text(__("INCOMING CALL")).appendTo(body);
+        $("<div>").addClass("abenext-incoming-number").text(number).appendTo(body);
+        detail=$("<div>").addClass("abenext-incoming-detail").text(__("Identifying caller...")).appendTo(body);
+        popup.get_primary_btn().addClass("abenext-incoming-accept");
+        popup.$wrapper.find(".btn-modal-secondary").addClass("abenext-incoming-reject");
+      }else{
+        $("<h4>").text(number).appendTo(root);
+        detail=$("<div>").addClass("text-muted").appendTo(root);
+      }
       popup.show();
       let notice;
       if(document.hidden&&window.Notification&&Notification.permission==="granted"){
-        try{notice=new Notification(dialog.$wrapper.find(".modal-title").text()||"Abenext Dialer",{body:"Open Abenext to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
+        try{notice=new Notification(whatsapp?__("Incoming WhatsApp Call"):(dialog.$wrapper.find(".modal-title").text()||"Abenext Dialer"),{body:"Open Abenext to answer",tag:"aripay-incoming"});notice.onclick=()=>{window.focus();notice.close();};}catch(e){}
       }
       dismissIncoming=()=>{
         if(call!==incoming)return;
@@ -461,7 +508,7 @@
       rpc("voice_crm.identify_caller",{number}).then(result=>{
         if(result.matches.length===1){const m=result.matches[0];detail.text((m.merchant||m.master_data)+" · MID: "+(m.mid||"—"));}
         else detail.text(result.matches.length?"Multiple matching merchants":"Unknown merchant");
-      }).catch(()=>{});
+      }).catch(()=>{if(!whatsapp)detail.text(__("Unknown merchant"));});
     });
     device.on("error", () => {
       if(device!==target)return;
@@ -492,67 +539,143 @@
     catch (error) { registered=false;scheduleReconnect();throw error; }
     if(registered&&!call)status("Ready");
   }
-  async function conferenceControls() {
-    if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
+  async function conferenceControls(mode) {
+    if(!call?.parameters?.CallSid||call.status()!=="open")return frappe.msgprint(__("No active conference call."));
     const connection=call;
+    const active=()=>call===connection&&connection.status()==="open";
     const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
-    if(call!==connection||connection.status()!=="open")return;
-    if (!state.available) return frappe.msgprint("Conference controls are not available for this call.");
-    const panel=new frappe.ui.Dialog({title:"Conference Controls",fields:[
-      {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
-        const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
-        state.held=result.hold;
-        panel.set_df_property("hold","label",state.held?"Resume Customer":"Hold Customer");
-      }},
-      {fieldtype:"Button",fieldname:"record_start",label:"Start Recording",click:()=>{
-        frappe.confirm("Do you consent to recording this call? Customer consent is also required.",async()=>{
-          try{await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});frappe.show_alert("Recording started");}
-          catch(e){frappe.msgprint("Recording unavailable or consent missing.");}
-        });
-      }},
-      {fieldtype:"Button",fieldname:"record_stop",label:"Stop Recording",click:async()=>{
-        try{await rpc("voice_recording_controls.stop",{root_call_sid:state.root_call_sid});frappe.show_alert("Recording stopped");}
-        catch(e){frappe.msgprint("Unable to stop recording.");}
-      }},
-      {fieldtype:"Select",fieldname:"target",label:"Transfer Agent",options:["",...state.targets].join("\n")},
-      {fieldtype:"Select",fieldname:"mode",label:"Transfer Mode",options:"warm\nblind",default:"warm"},
-      {fieldtype:"Button",fieldname:"invite",label:"Invite Agent",click:async()=>{
+    if(!active())return;
+    if(!state.available)return frappe.msgprint(__("Conference controls are not available for this call."));
+    const args={root_call_sid:state.root_call_sid};
+    const customer=String(dialog.get_value("destination")||__("Customer"));
+    const agent=frappe.session.user;
+    if(mode==="transfer"){
+      let busy=false;
+      const panel=new frappe.ui.Dialog({title:__("Transfer Call"),fields:[
+        {fieldtype:"HTML",fieldname:"summary"},
+        {fieldtype:"Select",fieldname:"target",label:__("Transfer Agent"),options:["",...state.targets].join("\n"),reqd:1},
+        {fieldtype:"HTML",fieldname:"progress"},
+        {fieldtype:"Button",fieldname:"cancel_pending",label:__("Cancel Pending Transfer"),hidden:1,click:async()=>{
+          if(busy||!active())return;
+          busy=true;
+          try{
+            const result=await rpc("voice_transfer_state.cancel",args);
+            panel.fields_dict.progress.$wrapper.text(result.status==="cancelled"?__("Transfer cancelled"):__("Cancellation pending"));
+            if(result.status==="cancelled"){panel.set_df_property("cancel_pending","hidden",true);panel.enable_primary_action();}
+          }catch(e){frappe.msgprint(__("Cancellation could not be confirmed."));}
+          finally{busy=false;}
+        }}
+      ],primary_action_label:__("Transfer Call"),primary_action:async()=>{
         const target=panel.get_value("target");
-        if(!target)return frappe.msgprint("Select an agent.");
-        const mode=panel.get_value("mode");
-        await rpc("voice_transfer_state.invite",{root_call_sid:state.root_call_sid,target_user:target,mode});
-        frappe.show_alert(mode==="warm"?"Customer on hold. Consult the target, then complete transfer.":"Customer on hold. Waiting for target to answer.");
-        if(mode==="blind"){
-          for(let attempt=0;attempt<30;attempt++){
-            await new Promise(resolve=>setTimeout(resolve,2000));
-            const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
+        if(!target||busy||!active())return;
+        busy=true;panel.disable_primary_action();
+        const progress=panel.fields_dict.progress.$wrapper;
+        try{
+          let result=await rpc("voice_transfer_state.status",args);
+          if(result.status==="none"){
+            await rpc("voice_transfer_state.invite",{...args,target_user:target,mode:"blind"});
+          }
+          progress.text(__("Waiting for agent to answer..."));
+          for(let attempt=0;attempt<30&&active();attempt++){
+            result=await rpc("voice_transfer_state.status",args);
             if(result.status==="joined"){
-              const done=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
-              frappe.show_alert(done.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");
-              panel.hide();return;
+              const done=await rpc("voice_transfer_state.complete",args);
+              frappe.show_alert(done.status==="transferred"?__("Transfer completed"):__("Transfer requires reconciliation"));panel.hide();return;
             }
             if(result.status==="ended"){
-              await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
-              frappe.show_alert("Target unavailable; transfer cancelled");return;
+              const cancelled=await rpc("voice_transfer_state.cancel",args);
+              progress.text(cancelled.status==="cancelled"?__("Agent unavailable; transfer cancelled"):__("Cancellation pending"));
+              panel.set_df_property("cancel_pending","hidden",cancelled.status==="cancelled");return;
             }
-            if(result.status!=="pending")return;
+            if(result.status!=="pending"){progress.text(__("Transfer state requires verification."));return;}
+            await new Promise(resolve=>setTimeout(resolve,2000));
           }
-          frappe.msgprint("Transfer still pending. Check status or cancel.");
-        }
+          if(active()){progress.text(__("Transfer pending. Check again or cancel."));panel.set_df_property("cancel_pending","hidden",false);}
+        }catch(e){progress.text(__("Transfer could not be confirmed. Check status before retrying."));}
+        finally{busy=false;if(active())panel.enable_primary_action();}
+      },secondary_action_label:__("Close"),secondary_action:()=>panel.hide()});
+      panel.$wrapper.addClass("abenext-transfer-panel");
+      const summary=panel.fields_dict.summary.$wrapper;
+      $("<div>").addClass("abenext-participant-caption").text(__("Current Call")).appendTo(summary);
+      $("<strong>").text(customer).appendTo(summary);
+      panel.show();return;
+    }
+    let external={enabled:false,status:"unavailable"},busy=false,closed=false,timer;
+    const alive=()=>!closed&&active();
+    const panel=new frappe.ui.Dialog({title:__("Conference Call"),fields:[
+      {fieldtype:"HTML",fieldname:"participants"},
+      {fieldtype:"Data",fieldname:"external_number",label:__("Participant Phone Number"),description:__("International format, including country code")},
+      {fieldtype:"HTML",fieldname:"participant_keypad"},
+      {fieldtype:"Button",fieldname:"external_add",label:__("Add Participant"),hidden:1,click:()=>{
+        const destination=String(panel.get_value("external_number")||"").trim();
+        if(!/^\+[1-9][0-9]{7,14}$/.test(destination))return frappe.msgprint(__("Enter a valid international phone number."));
+        frappe.confirm(__("Add this participant to the conversation? Confirm that existing participants agree."),()=>run(async()=>{
+          const result=await rpc("voice_external_conference.invite",{...args,destination,confirm:"ADD PARTICIPANT"});
+          if(result.status==="invited")frappe.show_alert(__("Participant invitation sent."));
+          else frappe.show_alert(__("Invitation not confirmed. Checking status."));
+        }));
       }},
-      {fieldtype:"Button",fieldname:"complete",label:"Complete Transfer",click:async()=>{
-        const result=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
-        frappe.show_alert(result.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");panel.hide();
-      }},
-      {fieldtype:"Button",fieldname:"transfer_status",label:"Check Transfer Status",click:async()=>{
-        const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
-        frappe.msgprint("Transfer: "+result.status);
-      }},
-      {fieldtype:"Button",fieldname:"transfer_cancel",label:"Cancel Transfer",click:async()=>{
-        const result=await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
-        frappe.show_alert(result.status==="cancelled"?"Transfer cancelled":"Cancellation pending");
+      {fieldtype:"HTML",fieldname:"participant_notice"},
+      {fieldtype:"Button",fieldname:"external_refresh",label:__("Refresh Status"),click:()=>run(async()=>{})},
+      {fieldtype:"Button",fieldname:"external_remove",label:__("Remove Participant"),hidden:1,click:()=>{
+        frappe.confirm(__("Disconnect only the added participant?"),()=>run(async()=>{
+          const result=await rpc("voice_external_conference.remove",{...args,confirm:"REMOVE PARTICIPANT"});
+          frappe.show_alert(result.status==="removed"?__("Participant removed"):__("Removal not confirmed. Checking status."));
+        }));
       }}
-    ]});panel.show();
+    ]});
+    panel.$wrapper.addClass("abenext-conference-panel");
+    const notice=panel.fields_dict.participant_notice.$wrapper;
+    const draw=()=>{
+      const root=panel.fields_dict.participants.$wrapper.empty();
+      $("<div>").addClass("abenext-participant-caption").text(__("Participants")).appendTo(root);
+      const item=(name,role,status)=>{
+        const row=$("<div>").addClass("abenext-participant-row").appendTo(root);
+        const avatar=$("<span>").addClass("abenext-participant-avatar").html(dialerIcon("conference")).appendTo(row);
+        const info=$("<div>").addClass("abenext-participant-info").appendTo(row);
+        $("<strong>").text(name).appendTo(info);$("<small>").text(role).appendTo(info);
+        $("<span>").addClass("abenext-participant-state").text(status).appendTo(row);
+      };
+      item(agent,__("Agent · You"),__("Connected"));
+      item(customer,__("Customer"),__("In call"));
+      if(external.destination&&!["none","ended"].includes(external.status))item(external.destination,__("Added Participant"),external.status);
+      notice.text(external.status==="operation_busy"?__("Conference busy. Refreshing status..."):external.status==="unavailable"?__("Status unavailable. Refresh to retry."):external.status==="uncertain"?__("Invitation requires verification. Do not redial."):external.status==="transfer_pending"?__("A transfer is pending."):external.enabled?"":__("Conference invitations disabled."));
+      panel.set_df_property("external_add","hidden",!external.enabled||!["none","ended"].includes(external.status));
+      panel.set_df_property("external_remove","hidden",!["ringing","connecting","connected"].includes(external.status));
+    };
+    const refresh=async()=>{
+      if(!alive())return;
+      const result=await rpc("voice_external_conference.status",args);
+      if(!alive())return;
+      external=result;draw();
+    };
+    const run=async(action)=>{
+      if(busy||!alive())return;
+      busy=true;
+      try{await action();await refresh();}
+      catch(e){if(alive()){external={...external,status:"unavailable",enabled:false};draw();}}
+      finally{busy=false;}
+    };
+    const keys=panel.fields_dict.participant_keypad.$wrapper;
+    const grid=$("<div>").addClass("abenext-conference-keys").appendTo(keys);
+    for(const [digit,letters] of [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]]){
+      const key=$("<button>").attr({type:"button"}).addClass("btn btn-default").appendTo(grid);
+      $("<strong>").text(digit).appendTo(key);$("<small>").text(letters).appendTo(key);
+      key.on("click",()=>panel.set_value("external_number",String(panel.get_value("external_number")||"")+digit));
+    }
+    const actions=$("<div>").addClass("abenext-conference-keys").appendTo(keys);
+    for(const [label,change] of [["+",v=>"+"+v.replace(/^\+/,"")],["Backspace",v=>v.slice(0,-1)],["Clear",()=> ""]]){
+      $("<button>").attr("type","button").addClass("btn btn-default").text(__(label)).appendTo(actions).on("click",()=>panel.set_value("external_number",change(String(panel.get_value("external_number")||""))));
+    }
+    panel.show();draw();
+    panel.$wrapper.one("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);});
+    await run(async()=>{});
+    const tick=async()=>{
+      if(!alive())return;
+      if(!["none","ended"].includes(external.status))await run(async()=>{});
+      if(alive())timer=setTimeout(tick,5000);
+    };
+    if(alive())timer=setTimeout(tick,5000);
   }
   function renderKeypad(root) {
     root.empty();
@@ -617,8 +740,9 @@
           const check=await rpc("voice_access.check_outgoing",{destination:values.destination,caller_id:caller});
           if(!check.allowed){status(check.reason);return frappe.msgprint(__(check.reason));}
           if (!await claimCall("outgoing")) {
-            busyElsewhere=true;status("Busy on another device");
-            return frappe.msgprint(__("Agent is busy on another device or has an active queue invitation."));
+            busyElsewhere=claimFailure==="another_device_reservation";
+            status(busyElsewhere?"Busy on another device":"Ready");
+            return frappe.msgprint(claimFailureMessage());
           }
           if (!registered) throw new Error("Calling unavailable");
           const connection = await device.connect({params:{To:check.destination,CallerId:caller,VoiceDevice:deviceId,VoiceReservation:reservation}});

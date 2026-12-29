@@ -61,3 +61,12 @@ def controls(agent_call_sid):
     conference,customer=authorize(client,state)
     targets=[user for user,a in cfg.get("agents",{}).items() if user!=frappe.session.user and a.get("enabled") is True and a.get("incoming") is True and state.business_number in a.get("numbers",[]) and frappe.db.get_value("User",user,"enabled")]
     return {"available":True,"root_call_sid":state.root_call_sid,"targets":targets,"held":bool(client.conferences(conference).participants(customer).fetch().hold)}
+
+
+@frappe.whitelist(methods=["POST"])
+def reconcile_disconnected(agent_call_sid):
+    """Browser hint only; provider confirms termination for this agent's own session."""
+    provider,_,_,_=agent_access()
+    leg=sid(agent_call_sid,"CA")
+    from .voice_history_events import reconcile_active_sessions
+    return reconcile_active_sessions(provider,agent=frappe.session.user,agent_call_sid=leg)

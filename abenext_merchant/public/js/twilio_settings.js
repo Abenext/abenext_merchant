@@ -41,6 +41,7 @@
         ],"save_number",refresh);
       }
     };
+    if(isAgent)$("<h5>").addClass("mt-3").text(__("Assignment Management")).appendTo(root);
     const table=$("<table>").addClass("table table-bordered table-hover").appendTo($("<div>").addClass("table-responsive").appendTo(root));
     const head=$("<tr>").appendTo($("<thead>").appendTo(table));
     for(const title of (isAgent?["ERP User","Assigned Numbers","Incoming","Outgoing","Enabled","Actions"]:["Calling Number","Phone Number SID","Type","Actions"]))$("<th>").text(__(title)).appendTo(head);
@@ -96,6 +97,142 @@
       }
     });
   }
+  function whatsappFeatures(root){
+    const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
+    $("<h5>").text(__("WhatsApp Feature Settings")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Save requested test features here. Actual activation requires separate server review and deployment. No unrestricted live traffic is enabled by this panel.")).appendTo(box);
+    const rows=$("<div>").appendTo(box);
+    const details=$("<div>").addClass("small text-muted mt-2").appendTo(box);
+    const note=$("<div>").addClass("small mt-2").attr("role","status").appendTo(box);
+    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2 mt-2").text(__("Save Test Preferences")).prop("disabled",true).appendTo(box);
+    const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm mt-2").text(__("Refresh Activation Status")).appendTo(box);
+    const items=[["chat","WhatsApp Chat"],["voice","WhatsApp Voice Calling"],["media","Receive Multimedia"],["outgoing_media","Send Multimedia"],["recording","Voice Notes"]];
+    const controls={},effective={};
+    let busy=false,loaded=false;
+    for(const [key,label] of items){
+      const row=$("<div>").addClass("d-flex align-items-center border-bottom py-2").css("gap","12px").appendTo(rows);
+      const check=$("<input>").attr({type:"checkbox",id:"wa-test-pref-"+key}).prop("disabled",true).appendTo(row);
+      const copy=$("<div>").css("flex",1).appendTo(row);
+      $("<label>").attr("for","wa-test-pref-"+key).addClass("font-weight-bold mb-0").text(__(label)).appendTo(copy);
+      $("<div>").addClass("small text-muted").text(__("Requested test preference")).appendTo(copy);
+      effective[key]=$("<span>").addClass("small").text(__("Not checked")).appendTo(row);
+      controls[key]=check;
+    }
+    function values(){return Object.fromEntries(items.map(([key])=>[key,!!controls[key].prop("checked")]));}
+    function validate(){
+      const v=values(),valid=(!v.media||v.chat)&&(!v.outgoing_media||v.media)&&(!v.recording||v.outgoing_media);
+      save.prop("disabled",busy||!loaded||!valid);
+      return valid;
+    }
+    function setBusy(value){
+      busy=value;reload.prop("disabled",value);
+      Object.values(controls).forEach(c=>c.prop("disabled",value||!loaded));validate();
+    }
+    for(const [key] of items)controls[key].on("change",()=>{
+      const v=values();
+      // Keep prerequisites explicit and dependent selections consistent.
+      if(key==="recording"&&v.recording){controls.outgoing_media.prop("checked",true);controls.media.prop("checked",true);controls.chat.prop("checked",true);}
+      if(key==="outgoing_media"&&v.outgoing_media){controls.media.prop("checked",true);controls.chat.prop("checked",true);}
+      if(key==="media"&&v.media)controls.chat.prop("checked",true);
+      if(key==="chat"&&!v.chat){for(const k of ["media","outgoing_media","recording"])controls[k].prop("checked",false);}
+      if(key==="media"&&!v.media){controls.outgoing_media.prop("checked",false);controls.recording.prop("checked",false);}
+      if(key==="outgoing_media"&&!v.outgoing_media)controls.recording.prop("checked",false);
+      validate();note.text(__("Unsaved preferences. Effective activation is unchanged."));
+    });
+    function draw(data){
+      const desired=data.requested||{},flags=data.flags||data.effective||{};
+      for(const [key] of items){
+        controls[key].prop("checked",Object.prototype.hasOwnProperty.call(desired,key)?desired[key]===true:flags[key]===true);
+        effective[key].text(flags[key]===true?__("Effective: ON"):__("Effective: OFF")).css("color",flags[key]===true?"#15803d":"#64748b");
+      }
+      details.empty();
+      $("<div>").text(__("Mode: Authorized test only")).appendTo(details);
+      $("<div>").text(__("Routing: First available agent")).appendTo(details);
+      if(data.chat_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Chat webhook (POST)")+": "+data.chat_webhook).appendTo(details);
+      if(data.voice_webhook)$("<div>").css("overflow-wrap","anywhere").text(__("Voice webhook (POST)")+": "+data.voice_webhook).appendTo(details);
+      loaded=true;
+    }
+    async function refresh(){
+      if(busy)return;setBusy(true);
+      try{draw(await rpc("whatsapp_activation_preferences"));note.text(__("Status loaded. Requested preferences and effective site flags are separate."));}
+      catch(e){loaded=false;note.text(__("Activation status unavailable."));}
+      finally{setBusy(false);}
+    }
+    reload.on("click",refresh);
+    save.on("click",()=>{
+      if(busy||!loaded||!validate())return;
+      const flags=values();
+      frappe.confirm(__("Save these test preferences? This does not enable live traffic or change the site flags."),async()=>{
+        if(busy)return;setBusy(true);
+        try{
+          const result=await rpc("save_whatsapp_activation",{flags:JSON.stringify(flags),confirm:"SAVE TEST PREFERENCES"});
+          for(const [key] of items){
+            controls[key].prop("checked",result.requested?.[key]===true);
+            effective[key].text(result.effective?.[key]===true?__("Effective: ON"):__("Effective: OFF")).css("color",result.effective?.[key]===true?"#15803d":"#64748b");
+          }
+          note.text(__("Preferences saved. Server deployment review is still required."));
+        }catch(e){note.text(__("Preferences not saved. Verify sender status and voice application."));}
+        finally{setBusy(false);}
+      });
+    });
+    refresh();
+  }
+  function whatsappAgents(root){
+    const box=$("<section>").addClass("border rounded p-3 mt-3").appendTo(root);
+    $("<h5>").text(__("WhatsApp Voice — Agent Assignments")).appendTo(box);
+    $("<p>").addClass("text-muted small").text(__("Select existing incoming agents and authorized test callers. Only first-available routing is supported; local presence is not provider verification.")).appendTo(box);
+    const summary=$("<div>").addClass("font-weight-bold mb-2").attr("role","status").appendTo(box);
+    const rows=$("<div>").addClass("mb-3").appendTo(box);
+    $("<label>").text(__("Authorized test caller numbers — one per line")).appendTo(box);
+    const numbers=$("<textarea>").attr({rows:4,placeholder:"+15550101234","aria-label":__("Authorized test caller numbers")}).addClass("form-control mb-2").appendTo(box);
+    const save=$("<button>").attr("type","button").addClass("btn btn-primary btn-sm mr-2").text(__("Save WhatsApp Assignments")).prop("disabled",true).appendTo(box);
+    const reload=$("<button>").attr("type","button").addClass("btn btn-default btn-sm").text(__("Refresh Status")).appendTo(box);
+    const note=$("<div>").addClass("small text-muted mt-2").appendTo(box);
+    let pending=false,editable=false;
+    function draw(data){
+      editable=!!data.sender_configured&&!data.voice_pilot_enabled&&!data.active_slots;
+      summary.empty();
+      $("<strong>").text(__("Reserved call slots")+": "+data.active_slots+" / "+data.limit).css("color",data.active_slots>=data.limit?"#b91c1c":"#15803d").appendTo(summary);
+      $("<div>").addClass("small text-muted").text(data.voice_pilot_enabled?__("Voice pilot enabled in site configuration"):__("Voice pilot disabled in site configuration")).appendTo(summary);
+      rows.empty();
+      const labels={ready:["Available","#15803d"],on_call:["Busy / Reserved","#b91c1c"],ringing:["Ringing","#b45309"],offline:["Offline","#64748b"],disabled:["Disabled","#64748b"]};
+      for(const a of data.agents||[]){
+        const [label,color]=labels[a.status]||["Unknown","#64748b"];
+        const row=$("<label>").addClass("border rounded p-2 mb-2 d-flex align-items-center").css({gap:"10px",cursor:"pointer"}).appendTo(rows);
+        $("<input>").attr({type:"checkbox","aria-label":a.user}).val(a.user).prop({checked:!!a.selected,disabled:!editable||!a.eligible}).appendTo(row);
+        const copy=$("<div>").css({flex:1,minWidth:0,overflowWrap:"anywhere"}).appendTo(row);
+        $("<strong>").text(a.name||a.user).appendTo(copy);
+        $("<div>").addClass("text-muted small").text(a.user).appendTo(copy);
+        $("<span>").css({color,fontWeight:600}).text(__(label)).appendTo(row);
+        $("<small>").text(String(a.whatsapp_slots)+" "+__("slots")).appendTo(row);
+      }
+      if(!data.agents?.length)$("<p>").addClass("text-muted").text(__("No eligible incoming agents found.")).appendTo(rows);
+      numbers.val((data.recipients||[]).join("\n")).prop("disabled",!editable);
+      save.prop("disabled",!editable);
+      note.text(editable?__("Assignments can be edited while the pilot is disabled."):__("Disable the pilot and finish active calls before editing. Verify the sender first."));
+    }
+    async function refresh(){
+      if(pending)return;
+      pending=true;reload.prop("disabled",true);save.prop("disabled",true);
+      try{draw(await rpc("whatsapp_voice_assignments"));}
+      catch(e){editable=false;summary.text(__("WhatsApp agent status unavailable."));}
+      finally{pending=false;reload.prop("disabled",false);save.prop("disabled",!editable);}
+    }
+    reload.on("click",refresh);
+    save.on("click",async()=>{
+      if(pending||!editable)return;
+      const users=rows.find("input:checked").map(function(){return this.value;}).get();
+      const recipients=String(numbers.val()||"").split(/[\s,]+/).filter(Boolean);
+      if(!users.length||!recipients.length)return frappe.msgprint(__("Select agents and enter test caller numbers."));
+      pending=true;save.prop("disabled",true);reload.prop("disabled",true);
+      try{
+        draw(await rpc("save_whatsapp_voice_assignments",{users:JSON.stringify(users),recipients:JSON.stringify(recipients)}));
+        frappe.show_alert({message:__("WhatsApp assignments saved"),indicator:"green"});
+      }catch(e){note.text(__("Assignments not saved. Check agent permissions and phone numbers."));}
+      finally{pending=false;save.prop("disabled",!editable);reload.prop("disabled",false);}
+    });
+    refresh();
+  }
   async function render(frm){
     const s=await rpc("status");
     if(frappe.get_route()[1]!==frm.doctype)return;
@@ -112,10 +249,32 @@
       field("application_sid","TwiML App SID","Data",{reqd:1,default:s.application_sid}),
       field("test_destination","Authorized Test Phone Number","Data",{reqd:1,default:s.test_destination})
     ],"save_voice",again,s.voice_enabled);
-    section(panel(frm,"whatsapp"),"WhatsApp Configuration","Settings only. Twilio messaging transport and sender verification are not implemented.",[
+    section(panel(frm,"whatsapp"),"WhatsApp Configuration","Register your sender in Twilio Console first. Verify the sender before configuring chat and calling. Verification does not activate messaging.",[
       field("number","WhatsApp Business Number","Data",{reqd:1,default:s.whatsapp_number}),
-      field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid})
+      field("sender_sid","WhatsApp Sender SID (XE...)","Data",{reqd:1,default:s.whatsapp_sender_sid}),
+      field("messaging_service_sid","Messaging Service SID (optional)","Data",{default:s.messaging_service_sid}),
+      field("test_user","Authorized Chat Test User","Link",{options:"User",default:s.whatsapp_test_user}),
+      field("test_recipient","Authorized Chat Test Recipient","Data",{default:s.whatsapp_test_recipient})
     ],"save_whatsapp",again);
+    const wa=panel(frm,"whatsapp");
+    const waBox=$("<div>").addClass("border rounded p-3 mt-3").appendTo(wa);
+    $("<h5>").text(__("WhatsApp Connection Status")).appendTo(waBox);
+    const waStatus=$("<div>").addClass("mb-2").attr("role","status").text(__("Not checked")).appendTo(waBox);
+    const verifyButton=$("<button>").attr("type","button").addClass("btn btn-default btn-sm mr-2").text(__("Check Sender Status")).appendTo(waBox);
+    verifyButton.on("click",async()=>{
+      verifyButton.prop("disabled",true);
+      try{
+        const result=await rpc("whatsapp_sender_status");
+        waStatus.empty();
+        $("<strong>").css("color",result.verified?"#15803d":"#b45309").text(__("Sender")+": "+result.status).appendTo(waStatus);
+        $("<div>").text(__("Voice application")+": "+(result.voice_application_configured?__("Configured at provider"):__("Not configured"))).appendTo(waStatus);
+        $("<div>").addClass("text-muted").text(__("ERP chat and voice transport: not activated")).appendTo(waStatus);
+      }catch(e){waStatus.text(__("Unable to check sender status."));}
+      finally{verifyButton.prop("disabled",false);}
+    });
+    $("<a>").attr({href:"https://console.twilio.com/",target:"_blank",rel:"noopener noreferrer"}).text(__("Open Twilio Console")).appendTo(waBox);
+    whatsappFeatures(wa);
+    whatsappAgents(wa);
     const conn=panel(frm,"connection").empty();
     $("<h4>").text(__("Connection Status")).appendTo(conn);
     const list=$("<div>").addClass("border rounded p-3 mb-3").appendTo(conn);
@@ -124,7 +283,7 @@
       ["Voice credentials",s.voice_configured?"Configured":"Not configured"],
       ["Calling",s.voice_enabled?"Enabled":"Disabled"],
       ["Unrestricted live calls",s.live_calls?"Enabled":"Disabled"],
-      ["WhatsApp",s.whatsapp_configured?"Settings saved — transport pending":"Not configured"],
+      ["WhatsApp",s.whatsapp_sender_sid?"Sender saved — check online status; transport pending":s.whatsapp_configured?"Legacy settings — sender verification required":"Not configured"],
       ["Incoming POST webhook",s.incoming_url],["Outgoing POST webhook",s.outgoing_url]
     ]){
       const row=$("<div>").addClass("mb-2").appendTo(list);

@@ -1,7 +1,7 @@
 """Opt-in Frappe webhook ingress; no outbound calls or task writes."""
 from .inbox import signed_events, open_store, store_events
 from .whatsapp import verify_challenge, MAX_BODY
-from .chat_store import bind_messages, registered_number
+from .chat_store import bind_messages, call_test_recipients
 from .incoming_calls import ingest as ingest_incoming
 import json
 from .call_signals import normalize as normalize_calls, store as store_calls
@@ -43,8 +43,7 @@ def receive(**kwargs):
             store_calls(db, normalize_calls(json.loads(req.get_data(cache=True)),
                                             frappe.conf.get("merchant_whatsapp_phone_number_id")))
         if frappe.conf.get("merchant_whatsapp_call_incoming_enabled") in (1,"1",True):
-            test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
-            if test:
+            for test in call_test_recipients(frappe.conf):
                 ingest_incoming(db,json.loads(req.get_data(cache=True)),
                     frappe.conf.get("merchant_whatsapp_phone_number_id"),test,merchants)
     finally:

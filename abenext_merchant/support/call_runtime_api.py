@@ -10,7 +10,7 @@ import requests
 
 from .calling import permission_status
 from .chat_api import _enabled,_context
-from .chat_store import registered_number,opted_out
+from .chat_store import registered_number,opted_out, call_test_recipients
 from .media_api import _credentials
 from .inbox import open_store
 from .call_signals import claim,call_id,result,view,renew_lease,expired_calls
@@ -21,9 +21,8 @@ def _test_context(merchant,recipient):
                ("chat","calling_check","call_signaling","call_browser","ingress","worker")):
         frappe.throw("Test calling disabled")
     merchant,recipient,phone=_context(merchant,recipient,write=True)
-    test=registered_number(frappe.conf.get("merchant_whatsapp_call_test_recipient"))
-    if not test or test!=recipient:
-        frappe.throw("Only the configured test recipient may be called")
+    if recipient not in call_test_recipients(frappe.conf):
+        frappe.throw("Only configured test recipients may be called")
     return merchant,recipient,phone
 
 

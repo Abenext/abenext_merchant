@@ -65,7 +65,7 @@ def status():
         "messaging_service_sid":w.get("messaging_service_sid",""),
         "voice_configured": bool(v), "voice_enabled": v.get("enabled") is True,
         "live_calls": v.get("live_calls") is True, "whatsapp_configured": bool(w),
-        "whatsapp_number": w.get("number",""), "whatsapp_transport": "not_implemented",
+        "whatsapp_number": w.get("number",""), "whatsapp_sender_sid": w.get("sender_sid",""), "whatsapp_test_user": w.get("test_user",""), "whatsapp_test_recipient": w.get("test_recipient",""), "whatsapp_transport": "not_implemented",
         "incoming_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.incoming",
         "outgoing_url": base_url()+"/api/method/abenext_merchant.support.voice_webhooks.outgoing"}
 
@@ -187,15 +187,39 @@ def _enable_voice(live=False):
     return {"enabled":True,"live_calls":live}
 
 @frappe.whitelist(methods=["POST"])
-def save_whatsapp(number, messaging_service_sid=""):
+def save_whatsapp(number, messaging_service_sid="", sender_sid="", test_user="", test_recipient=""):
     require_manager()
     if not NUMBER.fullmatch(number or "") or (messaging_service_sid and not re.fullmatch(r"MG[0-9a-fA-F]{32}", messaging_service_sid)):
         frappe.throw("Invalid WhatsApp number or Messaging Service SID.")
+    if any(frappe.conf.get(k) in (1,"1",True) for k in ("merchant_twilio_whatsapp_chat_pilot_enabled","merchant_twilio_whatsapp_voice_pilot_enabled")):
+        frappe.throw("Disable chat and voice pilots before editing sender settings.")
+    if bool(test_user) != bool(test_recipient):
+        frappe.throw("Select both test user and recipient, or leave both blank.")
+    if test_user and (test_user=="Guest" or not NUMBER.fullmatch(test_recipient) or test_recipient==number or not frappe.db.exists("User",{"name":test_user,"enabled":1,"user_type":"System User"})):
+        frappe.throw("Invalid pilot user or recipient.")
+    from .twilio_whatsapp_sender import inspect, SENDER
+    if not SENDER.fullmatch(sender_sid or ""):
+        frappe.throw("Enter the registered WhatsApp Sender SID (XE...).")
     with frappe.cache().lock("abenext-twilio-config", timeout=120, blocking_timeout=5):
-        if not load_config(frappe.get_site_path("private")):
-            frappe.throw("Configure Twilio account first.")
-        write_private("whatsapp.json",dict(number=number,messaging_service_sid=messaging_service_sid,enabled=False))
-    return {"saved":True,"enabled":False,"transport":"not_implemented"}
+        provider = load_config(frappe.get_site_path("private"))
+        result = inspect(provider, number, sender_sid)
+        if not result["verified"]:
+            frappe.throw("WhatsApp sender verification failed: " + result["status"])
+        old=read_private("whatsapp.json")
+        if old.get("number")!=number or old.get("sender_sid")!=sender_sid:
+            old={}
+        old.update(number=number,sender_sid=sender_sid,messaging_service_sid=messaging_service_sid,test_user=test_user,test_recipient=test_recipient,enabled=False)
+        write_private("whatsapp.json",old)
+    return {"saved":True,"enabled":False,"transport":"not_implemented",**result}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_sender_status():
+    require_manager()
+    from .twilio_whatsapp_sender import inspect
+    w = read_private("whatsapp.json")
+    result = inspect(load_config(frappe.get_site_path("private")), w.get("number"), w.get("sender_sid"))
+    return {**result, "transport":"not_implemented", "enabled":False}
+
 
 def assignment_snapshot(v,p):
     numbers=dict(v.get("business_numbers",{}))
@@ -279,3 +303,145 @@ def remove_agent(user):
         v.setdefault("agents",{}).pop(user,None)
         write_private("voice.json",v)
         return assignment_snapshot(v,p)
+
+
+@frappe.whitelist(methods=["POST"])
+def agent_live_status():
+    """Manager-only read-only presence. No provider polling or call mutations."""
+    require_manager()
+    import time
+    from .voice_presence import load, durable_counts
+    from .voice_team_status import classify
+    v = read_private("voice.json")
+    now = time.time()
+    rows = []
+    for user, agent in sorted(v.get("agents", {}).items()):
+        profile = frappe.db.get_value("User", user, ["full_name", "enabled"], as_dict=True) or {}
+        enabled = bool(profile.get("enabled")) and agent.get("enabled") is True and v.get("enabled") is True
+        state = load(user, now)
+        active, inviting = durable_counts(user)
+        status, count = classify(enabled, state, active, inviting)
+        rows.append({"user": user, "name": profile.get("full_name") or user,
+                     "status": status, "active_calls": count,
+                     "devices": len(state["devices"]), "numbers": agent.get("numbers", []),
+                     "incoming": agent.get("incoming") is True, "outgoing": agent.get("outgoing") is True})
+    frappe.local.response.setdefault("headers", {})["Cache-Control"] = "no-store, private"
+    return {"agents": rows}
+
+
+def whatsapp_voice_snapshot():
+    import time
+    from .voice_presence import load,durable_counts
+    from .voice_team_status import classify
+    from . import twilio_whatsapp_store as store
+    w=read_private("whatsapp.json")
+    v=read_private("voice.json")
+    provider=load_config(frappe.get_site_path("private"))
+    users=w.get("voice_test_agents") or ([w["test_user"]] if w.get("test_user") else [])
+    recipients=w.get("voice_test_recipients") or ([w["test_recipient"]] if w.get("test_recipient") else [])
+    active=[]
+    if provider and w.get("number") and (folder()/"whatsapp-chat-pilot.sqlite3").is_file():
+        c=dict(provider,business_number=w["number"])
+        with store.store(frappe.get_site_path("private")) as db:
+            active=db.execute("""SELECT actor FROM calls WHERE scope=?
+                AND state NOT IN ('completed','busy','failed','no-answer','canceled')""",(store.scope(c),)).fetchall()
+    rows=[]
+    now=time.time()
+    for user,a in sorted(v.get("agents",{}).items()):
+        profile=frappe.db.get_value("User",user,["full_name","enabled","user_type"],as_dict=True) or {}
+        eligible=bool(profile.get("enabled")) and profile.get("user_type")=="System User" and a.get("enabled") is True and a.get("incoming") is True and w.get("number") in a.get("numbers",[])
+        if not eligible and user not in users:
+            continue
+        state=load(user,now)
+        calls,inviting=durable_counts(user)
+        reserved=sum(1 for row in active if row[0]==user)
+        status,_=classify(eligible and v.get("enabled") is True,state,max(calls,reserved),inviting)
+        rows.append(dict(user=user,name=profile.get("full_name") or user,eligible=eligible,selected=user in users,status=status,whatsapp_slots=reserved,devices=len(state["devices"])))
+    return dict(agents=rows,recipients=recipients,active_slots=len(active),limit=3,
+        voice_pilot_enabled=frappe.conf.get("merchant_twilio_whatsapp_voice_pilot_enabled") in (1,"1",True),
+        routing="first_available",sender_configured=bool(w.get("sender_sid")))
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_voice_assignments():
+    require_manager()
+    return whatsapp_voice_snapshot()
+
+@frappe.whitelist(methods=["POST"])
+def save_whatsapp_voice_assignments(users,recipients):
+    require_manager()
+    if isinstance(users,str):
+        users=frappe.parse_json(users)
+    if isinstance(recipients,str):
+        recipients=frappe.parse_json(recipients)
+    if not isinstance(users,list) or not 1<=len(users)<=10 or any(not isinstance(u,str) or not u or u=="Guest" for u in users):
+        frappe.throw("Select 1 to 10 eligible incoming agents.")
+    if not isinstance(recipients,list) or not 1<=len(recipients)<=20 or any(not isinstance(n,str) or not NUMBER.fullmatch(n) for n in recipients):
+        frappe.throw("Enter 1 to 20 authorized caller numbers in international format.")
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        snapshot=whatsapp_voice_snapshot()
+        if snapshot["voice_pilot_enabled"] or snapshot["active_slots"]:
+            frappe.throw("Disable the WhatsApp voice pilot and finish active calls before editing.")
+        if not snapshot["sender_configured"]:
+            frappe.throw("Verify and save the WhatsApp sender first.")
+        eligible={a["user"] for a in snapshot["agents"] if a["eligible"]}
+        if not set(users).issubset(eligible):
+            frappe.throw("Every selected agent must have an enabled incoming assignment for this number.")
+        w=read_private("whatsapp.json")
+        if w.get("number") in recipients:
+            frappe.throw("The business number cannot be a test caller.")
+        w.update(voice_test_agents=list(dict.fromkeys(users)),voice_test_recipients=list(dict.fromkeys(recipients)))
+        write_private("whatsapp.json",w)
+    return whatsapp_voice_snapshot()
+
+
+WHATSAPP_FLAGS={
+    "chat":"merchant_twilio_whatsapp_chat_pilot_enabled",
+    "voice":"merchant_twilio_whatsapp_voice_pilot_enabled",
+    "media":"merchant_twilio_whatsapp_media_enabled",
+    "outgoing_media":"merchant_twilio_whatsapp_outgoing_media_enabled",
+    "recording":"merchant_twilio_whatsapp_recording_enabled",
+}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_activation_status():
+    require_manager()
+    return {"flags":{k:frappe.conf.get(v) in (1,"1",True) for k,v in WHATSAPP_FLAGS.items()},
+        "routing":"first_available","mode":"authorized_test_only",
+        "chat_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_chat.message",
+        "voice_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_voice.incoming"}
+
+@frappe.whitelist(methods=["POST"])
+def save_whatsapp_activation(flags,confirm=None):
+    """Persist manager preferences only; site flags remain deployment safety gates."""
+    require_manager()
+    if isinstance(flags,str):
+        flags=frappe.parse_json(flags)
+    if not isinstance(flags,dict) or set(flags)!=set(WHATSAPP_FLAGS) or any(type(v) is not bool for v in flags.values()):
+        frappe.throw("Invalid WhatsApp feature selection.")
+    if confirm!="SAVE TEST PREFERENCES":
+        frappe.throw("Explicit test preference confirmation required.")
+    if (flags["media"] and not flags["chat"]) or (flags["outgoing_media"] and not flags["media"]) or (flags["recording"] and not flags["outgoing_media"]):
+        frappe.throw("Enable prerequisite features first.")
+    with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
+        w=read_private("whatsapp.json")
+        if not w.get("sender_sid"):
+            frappe.throw("Save the verified WhatsApp sender first.")
+        if any(flags.values()):
+            from .twilio_whatsapp_sender import inspect
+            provider=load_config(frappe.get_site_path("private"))
+            check=inspect(provider,w.get("number"),w.get("sender_sid"))
+            if not check["verified"]:
+                frappe.throw("WhatsApp sender is not verified online.")
+            if flags["voice"] and not check["voice_application_configured"]:
+                frappe.throw("Configure the WhatsApp voice application at Twilio first.")
+        w["requested_test_features"]=flags
+        write_private("whatsapp.json",w)
+    return {"saved":True,"requested":flags,"effective":whatsapp_activation_status()["flags"],
+        "requires_deployment_review":True}
+
+@frappe.whitelist(methods=["POST"])
+def whatsapp_activation_preferences():
+    require_manager()
+    data=whatsapp_activation_status()
+    data["requested"]=read_private("whatsapp.json").get("requested_test_features",{})
+    return data
