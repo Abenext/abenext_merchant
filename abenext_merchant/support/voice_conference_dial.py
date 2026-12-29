@@ -50,7 +50,9 @@ def customer_wait_twiml(root_call_sid, cfg):
     # Dial timeLimit bounds the whole conference leg, not just queue waiting.
     response.dial(time_limit=operational_settings()["max_call_seconds"]).conference("aripay-"+sid(root_call_sid,"CA"),
         start_conference_on_enter=False,end_conference_on_exit=True,
-        wait_url=wait_url,wait_method="POST",beep="false")
+        wait_url=wait_url,wait_method="POST",beep="false",
+        status_callback=audio_url(base+"/api/method/abenext_merchant.support.voice_queue_events.conference_join"),
+        status_callback_method="POST",status_callback_event="join")
     return response
 
 def invite_incoming_agent(client, provider, cfg, root_call_sid, conference_sid, business_number, user):
