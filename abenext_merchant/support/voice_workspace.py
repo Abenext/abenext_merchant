@@ -11,6 +11,7 @@ def workspace_definition():
             ("Abenext Dialer", "URL", "/app?aripay_voice=1"),
             ("Install Calling App", "URL", "/aripay-call/"),
             ("Call History", "DocType", "Abenext Voice Call"),
+            ("Agent Live Status", "URL", "/app/abenext-agent-live-status"),
             ("Call Queue", "DocType", "Abenext Voice Queue"),
         ]),
         ("Operations", [
@@ -77,3 +78,41 @@ def install_workspace():
     doc.sequence_id = (frappe.db.get_value("Workspace", {"public": 1}, "max(sequence_id)") or 0) + 1
     doc.insert()
     return doc.name
+
+
+def install_agent_live_status():
+    """Install the desk page and append its shortcut without replacing the workspace."""
+    if frappe.session.user != "Administrator":
+        frappe.throw("Administrator required", frappe.PermissionError)
+    page_name = "abenext-agent-live-status"
+    if not frappe.db.exists("Page", page_name):
+        page = frappe.get_doc(dict(doctype="Page", page_name=page_name,
+            title="Agent Live Status", module=MODULE, standard="No",
+            roles=[dict(role="System Manager")]))
+        page.insert(ignore_permissions=True)
+    else:
+        page = frappe.get_doc("Page", page_name)
+        if page.module != MODULE:
+            frappe.throw("Existing page ownership conflict")
+    install_workspace()
+    doc = frappe.get_doc("Workspace", NAME)
+    label = "Agent Live Status"
+    url = "/app/" + page_name
+    rows = [row for row in doc.shortcuts if row.label == label]
+    if rows and (len(rows) != 1 or rows[0].type != "URL" or rows[0].url != url):
+        frappe.throw("Existing Agent Live Status shortcut conflict")
+    changed = False
+    if not rows:
+        doc.append("shortcuts", dict(label=label, type="URL", url=url, color="Green"))
+        changed = True
+    blocks = json.loads(doc.content or "[]")
+    if not any(b.get("type") == "shortcut" and b.get("data", {}).get("shortcut_name") == label for b in blocks):
+        block_id = "abenext_agent_live_status"
+        while any(b.get("id") == block_id for b in blocks):
+            block_id += "_"
+        blocks.append(dict(id=block_id, type="shortcut", data=dict(shortcut_name=label, col=3)))
+        doc.content = json.dumps(blocks)
+        changed = True
+    if changed:
+        doc.save()
+    return {"workspace": NAME, "page": page_name, "url": url}
