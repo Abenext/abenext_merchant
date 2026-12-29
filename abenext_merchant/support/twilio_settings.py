@@ -417,6 +417,7 @@ def whatsapp_voice_snapshot():
         rows.append(dict(user=user,name=profile.get("full_name") or user,eligible=eligible,selected=user in users,status=status,whatsapp_slots=reserved,devices=len(state["devices"])))
     return dict(agents=rows,recipients=recipients,active_slots=len(active),limit=3,
         voice_pilot_enabled=frappe.conf.get("merchant_twilio_whatsapp_voice_pilot_enabled") in (1,"1",True),
+        live_voice=frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True) and frappe.conf.get("merchant_twilio_whatsapp_live_voice_enabled") in (1,"1",True),
         routing="first_available",sender_configured=bool(w.get("sender_sid")))
 
 @frappe.whitelist(methods=["POST"])
@@ -433,8 +434,10 @@ def save_whatsapp_voice_assignments(users,recipients):
         recipients=frappe.parse_json(recipients)
     if not isinstance(users,list) or not 1<=len(users)<=10 or any(not isinstance(u,str) or not u or u=="Guest" for u in users):
         frappe.throw("Select 1 to 10 eligible incoming agents.")
-    if not isinstance(recipients,list) or not 1<=len(recipients)<=20 or any(not isinstance(n,str) or not NUMBER.fullmatch(n) for n in recipients):
-        frappe.throw("Enter 1 to 20 authorized caller numbers in international format.")
+    from .twilio_whatsapp_voice import live_enabled as live_voice_enabled
+    minimum=0 if live_voice_enabled() else 1
+    if not isinstance(recipients,list) or not minimum<=len(recipients)<=20 or any(not isinstance(n,str) or not NUMBER.fullmatch(n) for n in recipients):
+        frappe.throw("Enter valid authorized caller numbers (optional in live voice mode).")
     with frappe.cache().lock("abenext-twilio-config",timeout=120,blocking_timeout=5):
         snapshot=whatsapp_voice_snapshot()
         if snapshot["voice_pilot_enabled"] or snapshot["active_slots"]:
@@ -466,6 +469,7 @@ def whatsapp_activation_status():
     return {"flags":{k:frappe.conf.get(v) in (1,"1",True) for k,v in WHATSAPP_FLAGS.items()},
         "routing":"first_available","mode":"live_chat" if frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True) else "authorized_test_only",
         "live_chat":frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True),
+        "live_voice":frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True) and frappe.conf.get("merchant_twilio_whatsapp_live_voice_enabled") in (1,"1",True),
         "chat_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_chat.message",
         "voice_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_voice.incoming"}
 
