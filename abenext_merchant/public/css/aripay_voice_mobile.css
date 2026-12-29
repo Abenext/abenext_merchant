@@ -1,0 +1,118 @@
+.aripay-mobile-dialer .modal-body{overscroll-behavior:contain}
+.aripay-mobile-dialer .btn{min-height:44px}
+@media(max-width:600px){
+.aripay-mobile-dialer .modal-dialog{width:calc(100% - 16px)!important;max-width:none!important;margin:8px auto!important}
+.aripay-mobile-dialer .modal-content{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);display:flex;flex-direction:column}
+.aripay-mobile-dialer .modal-body{overflow-y:auto;min-height:0}
+.aripay-mobile-dialer .modal-footer{padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+.aripay-mobile-dialer input,.aripay-mobile-dialer select{font-size:16px;min-height:44px}
+.aripay-mobile-dialer .modal-footer .btn-primary{width:100%}
+}
+
+/* Leave the existing AI launcher untouched; stack the two calling shortcuts above it. */
+#abenext-floating-dialer,#abenext-floating-whatsapp{
+  position:fixed!important;right:calc(24px + env(safe-area-inset-right,0px))!important;
+  width:52px!important;height:52px!important;min-height:52px!important;padding:0!important;
+  display:flex!important;align-items:center;justify-content:center;border-radius:50%!important;
+  border:1px solid rgba(255,255,255,.28)!important;color:#fff!important;
+  box-shadow:0 5px 18px rgba(32,36,80,.24)!important;z-index:1045;
+  cursor:pointer;transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s ease;
+}
+#abenext-floating-dialer{bottom:calc(114px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#5366e8,#7647ce)!important}
+#abenext-floating-whatsapp{bottom:calc(178px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(145deg,#20bd69,#128c7e)!important}
+
+#abenext-floating-dialer:focus-visible,#abenext-floating-whatsapp:focus-visible{outline:3px solid #a9b4ff;outline-offset:3px}
+#abenext-floating-dialer svg,#abenext-floating-whatsapp svg{width:26px;height:26px;flex-shrink:0;pointer-events:none}
+@media(max-width:600px){
+ #abenext-floating-dialer,#abenext-floating-whatsapp{right:calc(16px + env(safe-area-inset-right,0px))!important;width:48px!important;height:48px!important;min-height:48px!important}
+ #abenext-floating-dialer{bottom:calc(108px + env(safe-area-inset-bottom,0px))!important}
+ #abenext-floating-whatsapp{bottom:calc(166px + env(safe-area-inset-bottom,0px))!important}
+}
+
+
+/* Hover-only motion: no idle animation or JavaScript timers. */
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  #abenext-floating-dialer:hover,#abenext-floating-whatsapp:hover{
+    transform:translateX(-8px) scale(1.1);
+    box-shadow:0 0 0 5px var(--abenext-hover-glow),0 8px 24px rgba(32,36,80,.32)!important;
+  }
+  #abenext-floating-dialer{--abenext-hover-glow:rgba(111,90,230,.22)}
+  #abenext-floating-whatsapp{--abenext-hover-glow:rgba(32,189,105,.22)}
+  #abenext-floating-dialer:hover svg{animation:abenext-phone-ring .85s ease-in-out infinite}
+  #abenext-floating-whatsapp:hover svg{animation:abenext-chat-pop 1.05s ease-in-out infinite}
+  #abenext-floating-dialer:active,#abenext-floating-whatsapp:active{transform:scale(.96)}
+}
+@keyframes abenext-phone-ring{
+  0%,100%{transform:translateY(0) rotate(0)}
+  20%,60%{transform:translateY(-3px) rotate(-18deg)}
+  40%,80%{transform:translateY(2px) rotate(18deg)}
+}
+@keyframes abenext-chat-pop{
+  0%,100%{transform:translateY(0) scale(1)}
+  35%{transform:translateY(-5px) scale(1.14)}
+  65%{transform:translateY(2px) scale(.96)}
+}
+@media(prefers-reduced-motion:reduce){
+  #abenext-floating-dialer,#abenext-floating-whatsapp{transition:none!important}
+  #abenext-floating-dialer svg,#abenext-floating-whatsapp svg{animation:none!important}
+}
+
+/* Dedicated dialer layout; no global theme changes. */
+.aripay-mobile-dialer .modal-dialog{max-width:540px!important}
+.aripay-mobile-dialer .modal-content{border-radius:18px;overflow:hidden;max-height:calc(100dvh - 32px);display:flex;flex-direction:column}
+.aripay-mobile-dialer .modal-body{padding:18px 20px;overflow-y:auto;min-height:0}
+.aripay-mobile-dialer .modal-header,.aripay-mobile-dialer .modal-footer{flex-shrink:0}
+.aripay-mobile-dialer .modal-header{padding:12px 20px}
+.aripay-mobile-dialer .frappe-control{margin-bottom:12px}
+.aripay-mobile-dialer .abenext-dialer-status{display:table;margin:0 auto 14px;padding:7px 16px;border-radius:24px;font-size:13px;font-weight:600;background:var(--control-bg);color:var(--text-color);text-align:center}
+.aripay-mobile-dialer .abenext-dialer-status.is-ready{background:#d9f7e8;color:#117b46}
+.aripay-mobile-dialer .abenext-dialer-summary{display:flex;align-items:center;gap:15px;padding:15px;border:1px solid var(--border-color);border-radius:14px;background:var(--control-bg);margin-bottom:14px;text-align:left}
+.aripay-mobile-dialer .abenext-dialer-avatar{width:58px;height:58px;flex-shrink:0;border-radius:50%;display:grid;place-items:center;background:var(--card-bg,var(--fg-color));color:var(--primary,var(--text-color))}
+.aripay-mobile-dialer .abenext-dialer-identity{min-width:0;flex:1;border-left:1px solid var(--border-color);padding-left:15px;overflow-wrap:anywhere}
+.aripay-mobile-dialer .abenext-merchant-name{font-size:19px;font-weight:650;margin-bottom:3px}
+.aripay-mobile-dialer [data-fieldname="destination"] input{font-size:17px;font-weight:500;height:42px;border-radius:9px}
+.aripay-mobile-dialer [data-fieldname="caller_caption"]{margin-bottom:8px}
+.aripay-mobile-dialer [data-fieldname="recording_consent"]{padding:9px 11px;border:1px solid var(--border-color);border-radius:10px;margin:8px 0 12px}
+.aripay-mobile-dialer [data-fieldname="recording_consent"] .checkbox{margin:0}
+.aripay-mobile-dialer .abenext-dialer-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;padding:10px 6px;border:1px solid var(--border-color);border-radius:14px;background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-dialer-tool{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;color:var(--text-color);padding:3px 0;min-width:0;cursor:pointer}
+.aripay-mobile-dialer .abenext-tool-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid var(--border-color);border-radius:11px;background:var(--card-bg,var(--fg-color));color:var(--primary,var(--text-color))}
+.aripay-mobile-dialer .abenext-tool-label{font-size:11px;line-height:1.25;text-align:center}
+.aripay-mobile-dialer .abenext-dialer-tool:disabled{opacity:.42;cursor:not-allowed}
+.aripay-mobile-dialer .abenext-dialer-tool:not(:disabled):hover .abenext-tool-icon{transform:translateY(-2px);box-shadow:0 4px 9px rgba(30,30,80,.13)}
+.aripay-mobile-dialer .modal-footer .standard-actions{display:flex;gap:10px;width:100%}
+.aripay-mobile-dialer .modal-footer .btn-primary,.aripay-mobile-dialer .abenext-end-call{flex:1;display:flex;align-items:center;justify-content:center;gap:9px;border-radius:12px;margin:0;min-height:46px;font-size:15px;font-weight:600}
+.aripay-mobile-dialer .abenext-end-call{color:#c92b45;border:1px solid var(--border-color);background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-end-call:disabled{opacity:.45}
+@media(max-width:420px){.aripay-mobile-dialer .modal-body{padding:12px}.aripay-mobile-dialer .abenext-dialer-tools{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(prefers-reduced-motion:reduce){.aripay-mobile-dialer .abenext-dialer-tool:hover .abenext-tool-icon{transform:none}}
+
+.aripay-mobile-dialer .abenext-dialer-extras{display:flex;justify-content:center;gap:12px;margin-top:5px}
+.aripay-mobile-dialer .abenext-dialer-extras .btn{display:inline-flex;align-items:center;gap:6px;min-height:30px;font-size:12px}
+.aripay-mobile-dialer .abenext-dialer-extras svg{width:15px;height:15px}
+.aripay-mobile-dialer [data-action="record"] .abenext-tool-icon{color:#d23c50}
+.aripay-mobile-dialer .abenext-dialer-tool:focus-visible,.aripay-mobile-dialer .abenext-end-call:focus-visible{outline:2px solid var(--primary,#6254ce);outline-offset:3px}
+
+.aripay-mobile-dialer .abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border-color);border-radius:11px;background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-record-preference .btn{white-space:nowrap;min-height:32px;border-radius:8px}
+.aripay-mobile-dialer .abenext-record-preference small{margin-top:3px;font-size:11px}
+
+.aripay-mobile-dialer .abenext-inline-keypad{max-width:330px;margin:0 auto 12px}
+.aripay-mobile-dialer .abenext-inline-keypad .btn{border:1px solid var(--border-color);border-radius:12px;background:var(--control-bg);color:var(--text-color)}
+.aripay-mobile-dialer .abenext-inline-keypad .btn:hover{background:var(--card-bg,var(--fg-color));box-shadow:0 2px 7px rgba(30,30,80,.12)}
+.aripay-mobile-dialer .abenext-inline-keypad .btn small{font-size:9px;letter-spacing:1px}
+.aripay-mobile-dialer .modal-footer .standard-actions .btn{width:auto!important;min-width:0}
+.abenext-record-preference{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px}
+
+/* One context-sensitive, full-width call action. */
+.aripay-mobile-dialer .modal-footer .abenext-call-actions{display:flex!important;flex:1 1 100%;width:100%!important;min-width:0;gap:0;margin:0}
+.aripay-mobile-dialer .modal-footer .abenext-call-actions .abenext-main-call,
+.aripay-mobile-dialer .modal-footer .abenext-call-actions .abenext-end-call{flex:1 1 100%;width:100%!important;max-width:none;min-width:0;margin:0!important;justify-content:center}
+.aripay-mobile-dialer .modal-footer .abenext-action-hidden{display:none!important}
+.aripay-mobile-dialer .modal-footer .abenext-end-call:not(.abenext-action-hidden){background:#c92b45;color:white;border-color:#c92b45}
+.aripay-mobile-dialer .abenext-inline-keypad{max-width:none;width:100%}
+.aripay-mobile-dialer .abenext-keypad-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.aripay-mobile-dialer .abenext-keypad-grid .btn{width:100%;min-width:0;min-height:42px!important;padding:5px 8px;line-height:1.15}
+.aripay-mobile-dialer .abenext-keypad-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:7px 0}
+.aripay-mobile-dialer .abenext-keypad-actions .btn{width:100%;min-width:0;min-height:34px;font-size:12px}
+.aripay-mobile-dialer .abenext-keypad-hint{display:block;text-align:center;font-size:10px;line-height:1.3}

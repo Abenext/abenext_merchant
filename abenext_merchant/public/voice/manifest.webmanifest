@@ -1,0 +1,18 @@
+{
+  "id": "/aripay-call/",
+  "name": "Abenext Dialer",
+  "short_name": "Abenext Dialer",
+  "start_url": "/aripay-call/",
+  "scope": "/aripay-call/",
+  "display": "standalone",
+  "background_color": "#101216",
+  "theme_color": "#101216",
+  "icons": [
+    {
+      "src": "/assets/abenext_merchant/voice/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+:root{color-scheme:dark light;font-family:system-ui,-apple-system,sans-serif;background:#101216;color:#f4f6f8}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:24px;padding:calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left))}
+.launcher{width:100%;max-width:420px;text-align:center}
+h1{font-size:1.8rem;margin:20px 0 12px}
+p{line-height:1.55;color:#c6ced7}
+.launch-button,button{display:block;width:100%;min-height:48px;border:0;border-radius:12px;padding:14px;margin:12px 0;font:inherit;font-weight:600;text-decoration:none;color:white;background:#16834b}
+button{background:#343b46;cursor:pointer}
+[hidden]{display:none!important}
+[aria-disabled=true]{opacity:.5;pointer-events:none}

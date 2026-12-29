@@ -1,0 +1,30 @@
+name: Voice validation
+on:
+  push:
+    branches: [feature/smart-call-center]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: python -m compileall -q abenext_merchant/support scripts
+      - run: python -m unittest discover -s tests -p 'test_voice_*.py'
+      - run: |
+          for f in abenext_merchant/public/js/smart_voice*.js abenext_merchant/public/js/voice_*.js abenext_merchant/public/voice/sw.js; do
+            case "$f" in *.bundle.js) continue;; esac
+            node --check "$f" || exit 1
+          done
+      - run: python -m json.tool abenext_merchant/public/voice/manifest.webmanifest >/dev/null
+      - run: node --check abenext_merchant/public/voice/launcher.js
+      - run: node --check abenext_merchant/www/aripay-call/sw.js
+      - run: node --check abenext_merchant/public/js/whatsapp_desk.js
+      - run: node --check abenext_merchant/public/js/twilio_settings.js
