@@ -518,7 +518,54 @@
     const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
     if(call!==connection||connection.status()!=="open")return;
     if (!state.available) return frappe.msgprint("Conference controls are not available for this call.");
+    let external;
+    try {
+      external=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
+    } catch(e) {
+      external={enabled:false,status:"unavailable"};
+    }
+    if(call!==connection||connection.status()!=="open")return;
+    let externalBusy=false;
+    const externalFields=[];
+    const refreshExternal=async()=>{
+      if(call!==connection||connection.status()!=="open")return;
+      external=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
+      panel.set_value("external_status",external.status+(external.destination?" | "+external.destination:""));
+      panel.set_df_property("external_add","hidden",!external.enabled||!["none","ended"].includes(external.status));
+      panel.set_df_property("external_remove","hidden",!["ringing","connecting","connected"].includes(external.status));
+    };
+    const runExternal=async(action)=>{
+      if(externalBusy||call!==connection||connection.status()!=="open")return;
+      externalBusy=true;
+      try{await action();await refreshExternal();}
+      catch(e){frappe.msgprint("Participant operation could not be confirmed. Refresh status before retrying.");}
+      finally{externalBusy=false;}
+    };
+    if(external.enabled||!["none","ended","unavailable"].includes(external.status)){
+      externalFields.push(
+        {fieldtype:"Section Break",label:"Manage Participants"},
+        {fieldtype:"Data",fieldname:"external_number",label:"Participant Phone Number",description:"International format, including country code"},
+        {fieldtype:"Data",fieldname:"external_status",label:"Participant Status",read_only:1,default:external.status+(external.destination?" | "+external.destination:"")},
+        {fieldtype:"Button",fieldname:"external_add",label:"Add Participant",hidden:!external.enabled||!["none","ended"].includes(external.status),click:()=>{
+          const destination=String(panel.get_value("external_number")||"").trim();
+          if(!/^\\+[1-9][0-9]{7,14}$/.test(destination))return frappe.msgprint("Enter a valid international phone number.");
+          frappe.confirm("Add this participant to the current conversation? Confirm that the existing participants agree.",()=>runExternal(async()=>{
+            await rpc("voice_external_conference.invite",{root_call_sid:state.root_call_sid,destination,confirm:"ADD PARTICIPANT"});
+            frappe.show_alert("Participant invitation sent.");
+          }));
+        }},
+        {fieldtype:"Button",fieldname:"external_refresh",label:"Check Participant Status",click:()=>runExternal(async()=>{})},
+        {fieldtype:"Button",fieldname:"external_remove",label:"Remove Participant",hidden:!["ringing","connecting","connected"].includes(external.status),click:()=>{
+          frappe.confirm("Disconnect only the added participant?",()=>runExternal(async()=>{
+            const result=await rpc("voice_external_conference.remove",{root_call_sid:state.root_call_sid,confirm:"REMOVE PARTICIPANT"});
+            frappe.show_alert(result.status==="removed"?"Participant removed":"Removal pending. Check participant status.");
+          }));
+        }},
+        {fieldtype:"Section Break",label:"Call Controls"}
+      );
+    }
     const panel=new frappe.ui.Dialog({title:"Conference Controls",fields:[
+      ...externalFields,
       {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
         const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
         state.held=result.hold;
