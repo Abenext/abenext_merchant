@@ -1,5 +1,19 @@
 """Opt-in external telephone participant for an existing verified conference."""
 import frappe
+from functools import wraps
+from redis.exceptions import LockError
+
+
+def lock_safe(fn):
+    @wraps(fn)
+    def wrapped(*args, **kwargs):
+        try:
+            return fn(*args, **kwargs)
+        except LockError:
+            frappe.db.rollback()
+            return {"status":"operation_busy","retry_status":True}
+    return wrapped
+
 from .voice_access import agent_access
 from .voice_conference import sid, call_from
 from .voice_conference_access import authorize, require_current
@@ -8,6 +22,7 @@ from .voice_transfer_policy import recording_blocks_transfer
 from .twilio_provider import NUMBER
 
 @frappe.whitelist(methods=["POST"])
+@lock_safe
 def invite(root_call_sid, destination, confirm=None):
     root=sid(root_call_sid,"CA")
     if confirm!="ADD PARTICIPANT" or not NUMBER.fullmatch(destination or ""):
@@ -81,9 +96,10 @@ def external_state(client,provider,state,journal):
     return "connected" if any(m.call_sid==target and m.conference_sid==state.conference_sid and m.status=="connected" for m in members) else "connecting"
 
 @frappe.whitelist(methods=["POST"])
+@lock_safe
 def status(root_call_sid):
     root=sid(root_call_sid,"CA")
-    with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
+    with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=1):
         provider,_,agent,_=agent_access()
         client,state=context(root)
         require_current(state)
@@ -97,6 +113,7 @@ def status(root_call_sid):
             "enabled":bool(frappe.conf.get("merchant_external_conference_enabled") in (1,"1",True) and agent.get("outgoing") is True)}
 
 @frappe.whitelist(methods=["POST"])
+@lock_safe
 def remove(root_call_sid,confirm=None):
     root=sid(root_call_sid,"CA")
     if confirm!="REMOVE PARTICIPANT":
