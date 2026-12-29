@@ -110,32 +110,51 @@ def capture_queue(name):
             frappe.db.set_value(SESSION,root,"status","completed")
         frappe.db.commit()
 
-def reconcile_active_sessions(provider=None):
-    """Release only verified ended conferences, independently of queue/history flags."""
+def reconcile_active_sessions(provider=None, agent=None, agent_call_sid=None, root_call_sid=None):
+    """Reconcile the agent workload; never hang up provider legs."""
     if provider is None:
         provider,_=settings()
-    completed=0
-    # Keep workload reconciliation independent of recording/history completion.
-    # Only a verified terminal conference may clear a durable active session.
     from abenext_merchant.support.voice_session import DOCTYPE as SESSION
     from abenext_merchant.support.voice_provider_busy import make_client
-    from abenext_merchant.support.voice_recovery import conference_ended
-    if frappe.db.exists("DocType",SESSION):
-        client=make_client(provider)
-        for session in frappe.get_all(SESSION,filters={"status":"active"},
-            fields=["name","root_call_sid","conference_sid"],order_by="modified asc",limit_page_length=100):
-            try:
-                if conference_ended(client,provider["account_sid"],session.root_call_sid,session.conference_sid):
-                    # Recheck the exact row under a DB lock to avoid replacing
-                    # a changed session. Leave history and queue rows intact.
-                    rows=frappe.db.sql("select status,root_call_sid,conference_sid from `tabAbenext Voice Session` where name=%s for update",(session.name,),as_dict=True)
-                    if rows and rows[0].status=="active" and rows[0].root_call_sid==session.root_call_sid and rows[0].conference_sid==session.conference_sid:
-                        frappe.db.set_value(SESSION,session.name,"status","completed")
-                        completed+=1
-                    frappe.db.commit()
-            except Exception:
-                frappe.db.rollback()
-                frappe.log_error(title="Voice session reconciliation failed")
+    from abenext_merchant.support.voice_recovery import conference_ended, leg_state
+    from redis.exceptions import LockError
+    completed=0
+    if not frappe.db.exists("DocType",SESSION):
+        return {"completed":0}
+    filters={"status":"active"}
+    if agent is not None:
+        filters["agent"]=agent
+    if agent_call_sid is not None:
+        filters["agent_call_sid"]=sid(agent_call_sid,"CA")
+    if root_call_sid is not None:
+        filters["root_call_sid"]=sid(root_call_sid,"CA")
+    client=make_client(provider)
+    for session in frappe.get_all(SESSION,filters=filters,fields=["name","root_call_sid"],order_by="modified asc",limit_page_length=100):
+        try:
+            with frappe.cache().lock("aripay-transfer-"+session.root_call_sid,timeout=60,blocking_timeout=1):
+                row=frappe.db.get_value(SESSION,session.name,["status","root_call_sid","conference_sid","agent","agent_call_sid","customer_call_sid","transfer_journal"],as_dict=True)
+                if not row or row.status!="active" or row.root_call_sid!=session.root_call_sid or (agent is not None and row.agent!=agent) or (agent_call_sid is not None and row.agent_call_sid!=agent_call_sid):
+                    continue
+                ended=conference_ended(client,provider["account_sid"],row.root_call_sid,row.conference_sid)
+                # A disconnected agent can leave a conference alive while a customer
+                # is still present. Do not release during an unresolved handover.
+                if not ended and not row.transfer_journal:
+                    from abenext_merchant.support.voice_transfer_state import pending
+                    if not pending(row.root_call_sid):
+                        ended=leg_state(client,provider["account_sid"],"client:"+identity(row.agent),row.agent_call_sid)=="ended"
+                if not ended:
+                    continue
+                current=frappe.db.sql("select status,root_call_sid,conference_sid,agent,agent_call_sid,customer_call_sid,transfer_journal from `tabAbenext Voice Session` where name=%s for update",(session.name,),as_dict=True)
+                keys=("status","root_call_sid","conference_sid","agent","agent_call_sid","customer_call_sid","transfer_journal")
+                if current and all(current[0].get(k)==row.get(k) for k in keys):
+                    frappe.db.set_value(SESSION,session.name,"status","completed")
+                    completed+=1
+                frappe.db.commit()
+        except LockError:
+            frappe.db.rollback()
+        except Exception:
+            frappe.db.rollback()
+            frappe.log_error(title="Voice session reconciliation failed")
     return {"completed":completed}
 
 
