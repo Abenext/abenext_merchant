@@ -122,18 +122,37 @@ def audio(call_sid):
 
 
 @frappe.whitelist(methods=["POST"])
-def workspace_history():
+def workspace_history(date_from=None,date_to=None):
     from .twilio_settings import require_manager
     from .voice_settings import operational_settings
+    from frappe.utils import getdate, add_days
     require_manager()
     opts=operational_settings()
-    rows=frappe.get_list(DOCTYPE,fields=["name","agent","master_data","direction","customer_number","call_status","started_at","duration_seconds","recording_status","recording_consent"],order_by="started_at desc",limit_page_length=50)
+    filters=[]
+    for value in (date_from,date_to):
+        if value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}",str(value)):
+            frappe.throw("Invalid date")
+    if date_from and date_to and getdate(date_from)>getdate(date_to):
+        frappe.throw("From date must precede To date")
+    if date_from:
+        filters.append(["started_at",">=",str(getdate(date_from))+" 00:00:00"])
+    if date_to:
+        filters.append(["started_at","<",str(add_days(getdate(date_to),1))+" 00:00:00"])
+    cap=1000
+    rows=frappe.get_list(DOCTYPE,filters=filters,fields=["name","agent","master_data","direction","customer_number","call_status","started_at","duration_seconds","recording_status","recording_consent"],order_by="started_at desc, name desc",limit_page_length=cap+1)
+    truncated=len(rows)>cap
+    rows=rows[:cap]
+    names=list({row.master_data for row in rows if row.master_data})
+    merchants={}
+    for i in range(0,len(names),100):
+        for item in frappe.get_list("Master Data",filters={"name":["in",names[i:i+100]]},fields=["name","business_dba"],limit_page_length=100):
+            merchants[item.name]=item.business_dba
     result=[]
     for row in rows:
-        if row.master_data and not frappe.has_permission("Master Data","read",doc=row.master_data):
+        if row.master_data and row.master_data not in merchants:
             continue
-        row["merchant"]=frappe.db.get_value("Master Data",row.master_data,"business_dba") if row.master_data else None
+        row["merchant"]=merchants.get(row.master_data)
         row["can_play"]=bool(row.agent==frappe.session.user and row.recording_consent and row.recording_status=="completed")
         result.append(row)
     frappe.local.response.setdefault("headers",{})["Cache-Control"]="no-store, private"
-    return {"rows":result,"recording":{k:opts[k] for k in ("recording_enabled","record_incoming","record_outgoing")}}
+    return {"rows":result,"truncated":truncated,"limit":cap,"recording":{k:opts[k] for k in ("recording_enabled","record_incoming","record_outgoing")}}
