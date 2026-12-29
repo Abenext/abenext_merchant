@@ -356,11 +356,24 @@
 
   function finishCall(connection) {
     if (call !== connection) return;
+    const endedLeg=connection.parameters?.CallSid;
+    const normalVoice=!isWhatsAppCall(connection);
     call = null;
     dismissIncoming = null;
     connectedAt = null;
     clearInterval(callTimer);
     releaseCall();
+    if(normalVoice&&/^CA[0-9a-fA-F]{32}$/.test(endedLeg||"")){
+      // The SDK disconnect is a hint only; server checks the provider and owner.
+      // A bounded retry covers eventual consistency without continuous polling.
+      const reconcile=async(attempt=0)=>{
+        try{
+          const result=await rpc("voice_session.reconcile_disconnected",{agent_call_sid:endedLeg});
+          if(!result?.completed&&attempt<1)setTimeout(()=>reconcile(attempt+1),8000);
+        }catch(e){if(attempt<1)setTimeout(()=>reconcile(attempt+1),8000);}
+      };
+      setTimeout(()=>reconcile(),2000);
+    }
     status(!registered||navigator.onLine===false?"Calling offline":busyElsewhere?"Busy on another device":"Idle");
     if(registered)refreshPresence();else scheduleReconnect();
   }
