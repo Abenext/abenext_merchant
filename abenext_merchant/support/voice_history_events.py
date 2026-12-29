@@ -110,20 +110,11 @@ def capture_queue(name):
             frappe.db.set_value(SESSION,root,"status","completed")
         frappe.db.commit()
 
-def reconcile_completed_queue():
-    try:
-        provider,cfg=settings()
-    except (OSError,ValueError):
-        return
-    from abenext_merchant.support.voice_outgoing import reconcile
-    from abenext_merchant.support.voice_transfer_recovery import reconcile as reconcile_transfers
-    reconcile_transfers()
-    reconcile()
-    if cfg.get("queue_dispatch_enabled") is not True:
-        return
-    from abenext_merchant.support.voice_queue_state import DOCTYPE as QUEUE
-    if not frappe.db.exists("DocType",QUEUE) or not frappe.db.exists("DocType",DOCTYPE):
-        return
+def reconcile_active_sessions(provider=None):
+    """Release only verified ended conferences, independently of queue/history flags."""
+    if provider is None:
+        provider,_=settings()
+    completed=0
     # Keep workload reconciliation independent of recording/history completion.
     # Only a verified terminal conference may clear a durable active session.
     from abenext_merchant.support.voice_session import DOCTYPE as SESSION
@@ -140,10 +131,29 @@ def reconcile_completed_queue():
                     rows=frappe.db.sql("select status,root_call_sid,conference_sid from `tabAbenext Voice Session` where name=%s for update",(session.name,),as_dict=True)
                     if rows and rows[0].status=="active" and rows[0].root_call_sid==session.root_call_sid and rows[0].conference_sid==session.conference_sid:
                         frappe.db.set_value(SESSION,session.name,"status","completed")
+                        completed+=1
                     frappe.db.commit()
             except Exception:
                 frappe.db.rollback()
                 frappe.log_error(title="Voice session reconciliation failed")
+    return {"completed":completed}
+
+
+def reconcile_completed_queue():
+    try:
+        provider,cfg=settings()
+    except (OSError,ValueError):
+        return
+    from abenext_merchant.support.voice_outgoing import reconcile
+    from abenext_merchant.support.voice_transfer_recovery import reconcile as reconcile_transfers
+    reconcile_active_sessions(provider)
+    reconcile_transfers()
+    reconcile()
+    if cfg.get("queue_dispatch_enabled") is not True:
+        return
+    from abenext_merchant.support.voice_queue_state import DOCTYPE as QUEUE
+    if not frappe.db.exists("DocType",QUEUE) or not frappe.db.exists("DocType",DOCTYPE):
+        return
     for row in frappe.get_all(QUEUE,filters={"status":"Connected"},fields=["name"],limit_page_length=100,order_by="queued_at asc"):
         try:
             capture_queue(row.name)
