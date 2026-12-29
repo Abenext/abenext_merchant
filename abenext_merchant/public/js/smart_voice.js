@@ -527,131 +527,142 @@
     if(registered&&!call)status("Ready");
   }
   async function conferenceControls(mode) {
-    if (!call || !call.parameters?.CallSid) return frappe.msgprint("No active conference call.");
+    if(!call?.parameters?.CallSid||call.status()!=="open")return frappe.msgprint(__("No active conference call."));
     const connection=call;
+    const active=()=>call===connection&&connection.status()==="open";
     const state=await rpc("voice_session.controls",{agent_call_sid:connection.parameters.CallSid});
-    if(call!==connection||connection.status()!=="open")return;
-    if (!state.available) return frappe.msgprint("Conference controls are not available for this call.");
-    let external;
-    try {
-      external=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
-    } catch(e) {
-      external={enabled:false,status:"unavailable"};
+    if(!active())return;
+    if(!state.available)return frappe.msgprint(__("Conference controls are not available for this call."));
+    const args={root_call_sid:state.root_call_sid};
+    const customer=String(dialog.get_value("destination")||__("Customer"));
+    const agent=frappe.session.user;
+    if(mode==="transfer"){
+      let busy=false;
+      const panel=new frappe.ui.Dialog({title:__("Transfer Call"),fields:[
+        {fieldtype:"HTML",fieldname:"summary"},
+        {fieldtype:"Select",fieldname:"target",label:__("Transfer Agent"),options:["",...state.targets].join("\n"),reqd:1},
+        {fieldtype:"HTML",fieldname:"progress"},
+        {fieldtype:"Button",fieldname:"cancel_pending",label:__("Cancel Pending Transfer"),hidden:1,click:async()=>{
+          if(busy||!active())return;
+          busy=true;
+          try{
+            const result=await rpc("voice_transfer_state.cancel",args);
+            panel.fields_dict.progress.$wrapper.text(result.status==="cancelled"?__("Transfer cancelled"):__("Cancellation pending"));
+            if(result.status==="cancelled"){panel.set_df_property("cancel_pending","hidden",true);panel.enable_primary_action();}
+          }catch(e){frappe.msgprint(__("Cancellation could not be confirmed."));}
+          finally{busy=false;}
+        }}
+      ],primary_action_label:__("Transfer Call"),primary_action:async()=>{
+        const target=panel.get_value("target");
+        if(!target||busy||!active())return;
+        busy=true;panel.disable_primary_action();
+        const progress=panel.fields_dict.progress.$wrapper;
+        try{
+          let result=await rpc("voice_transfer_state.status",args);
+          if(result.status==="none"){
+            await rpc("voice_transfer_state.invite",{...args,target_user:target,mode:"blind"});
+          }
+          progress.text(__("Waiting for agent to answer..."));
+          for(let attempt=0;attempt<30&&active();attempt++){
+            result=await rpc("voice_transfer_state.status",args);
+            if(result.status==="joined"){
+              const done=await rpc("voice_transfer_state.complete",args);
+              frappe.show_alert(done.status==="transferred"?__("Transfer completed"):__("Transfer requires reconciliation"));panel.hide();return;
+            }
+            if(result.status==="ended"){
+              const cancelled=await rpc("voice_transfer_state.cancel",args);
+              progress.text(cancelled.status==="cancelled"?__("Agent unavailable; transfer cancelled"):__("Cancellation pending"));
+              panel.set_df_property("cancel_pending","hidden",cancelled.status==="cancelled");return;
+            }
+            if(result.status!=="pending"){progress.text(__("Transfer state requires verification."));return;}
+            await new Promise(resolve=>setTimeout(resolve,2000));
+          }
+          if(active()){progress.text(__("Transfer pending. Check again or cancel."));panel.set_df_property("cancel_pending","hidden",false);}
+        }catch(e){progress.text(__("Transfer could not be confirmed. Check status before retrying."));}
+        finally{busy=false;if(active())panel.enable_primary_action();}
+      },secondary_action_label:__("Close"),secondary_action:()=>panel.hide()});
+      panel.$wrapper.addClass("abenext-transfer-panel");
+      const summary=panel.fields_dict.summary.$wrapper;
+      $("<div>").addClass("abenext-participant-caption").text(__("Current Call")).appendTo(summary);
+      $("<strong>").text(customer).appendTo(summary);
+      panel.show();return;
     }
-    if(call!==connection||connection.status()!=="open")return;
-    let externalBusy=false, externalClosed=false, externalTimer;
-    const activeExternal=()=>!externalClosed&&call===connection&&connection.status()==="open";
-    const stopExternal=()=>{externalClosed=true;clearTimeout(externalTimer);};
-    const externalFields=[];
-    const refreshExternal=async()=>{
-      if(!activeExternal())return;
-      const result=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
-      if(!activeExternal())return;
-      external=result;
-      panel.set_value("external_status",external.status+(external.destination?" | "+external.destination:""));
+    let external={enabled:false,status:"unavailable"},busy=false,closed=false,timer;
+    const alive=()=>!closed&&active();
+    const panel=new frappe.ui.Dialog({title:__("Conference Call"),fields:[
+      {fieldtype:"HTML",fieldname:"participants"},
+      {fieldtype:"Data",fieldname:"external_number",label:__("Participant Phone Number"),description:__("International format, including country code")},
+      {fieldtype:"HTML",fieldname:"participant_keypad"},
+      {fieldtype:"Button",fieldname:"external_add",label:__("Add Participant"),hidden:1,click:()=>{
+        const destination=String(panel.get_value("external_number")||"").trim();
+        if(!/^\+[1-9][0-9]{7,14}$/.test(destination))return frappe.msgprint(__("Enter a valid international phone number."));
+        frappe.confirm(__("Add this participant to the conversation? Confirm that existing participants agree."),()=>run(async()=>{
+          const result=await rpc("voice_external_conference.invite",{...args,destination,confirm:"ADD PARTICIPANT"});
+          if(result.status==="invited")frappe.show_alert(__("Participant invitation sent."));
+          else frappe.show_alert(__("Invitation not confirmed. Checking status."));
+        }));
+      }},
+      {fieldtype:"HTML",fieldname:"participant_notice"},
+      {fieldtype:"Button",fieldname:"external_refresh",label:__("Refresh Status"),click:()=>run(async()=>{})},
+      {fieldtype:"Button",fieldname:"external_remove",label:__("Remove Participant"),hidden:1,click:()=>{
+        frappe.confirm(__("Disconnect only the added participant?"),()=>run(async()=>{
+          const result=await rpc("voice_external_conference.remove",{...args,confirm:"REMOVE PARTICIPANT"});
+          frappe.show_alert(result.status==="removed"?__("Participant removed"):__("Removal not confirmed. Checking status."));
+        }));
+      }}
+    ]});
+    panel.$wrapper.addClass("abenext-conference-panel");
+    const notice=panel.fields_dict.participant_notice.$wrapper;
+    const draw=()=>{
+      const root=panel.fields_dict.participants.$wrapper.empty();
+      $("<div>").addClass("abenext-participant-caption").text(__("Participants")).appendTo(root);
+      const item=(name,role,status)=>{
+        const row=$("<div>").addClass("abenext-participant-row").appendTo(root);
+        const avatar=$("<span>").addClass("abenext-participant-avatar").html(dialerIcon("conference")).appendTo(row);
+        const info=$("<div>").addClass("abenext-participant-info").appendTo(row);
+        $("<strong>").text(name).appendTo(info);$("<small>").text(role).appendTo(info);
+        $("<span>").addClass("abenext-participant-state").text(status).appendTo(row);
+      };
+      item(agent,__("Agent · You"),__("Connected"));
+      item(customer,__("Customer"),__("In call"));
+      if(external.destination&&!["none","ended"].includes(external.status))item(external.destination,__("Added Participant"),external.status);
+      notice.text(external.status==="operation_busy"?__("Conference busy. Refreshing status..."):external.status==="unavailable"?__("Status unavailable. Refresh to retry."):external.status==="uncertain"?__("Invitation requires verification. Do not redial."):external.status==="transfer_pending"?__("A transfer is pending."):external.enabled?"":__("Conference invitations disabled."));
       panel.set_df_property("external_add","hidden",!external.enabled||!["none","ended"].includes(external.status));
       panel.set_df_property("external_remove","hidden",!["ringing","connecting","connected"].includes(external.status));
     };
-    const runExternal=async(action)=>{
-      if(externalBusy||!activeExternal())return;
-      externalBusy=true;
-      try{await action();await refreshExternal();}
-      catch(e){if(activeExternal()){panel.set_value("external_status","Status unavailable — refresh before retrying");panel.set_df_property("external_add","hidden",true);frappe.msgprint("Participant operation could not be confirmed. Refresh status before retrying.");}}
-      finally{externalBusy=false;}
+    const refresh=async()=>{
+      if(!alive())return;
+      const result=await rpc("voice_external_conference.status",args);
+      if(!alive())return;
+      external=result;draw();
     };
-    if(external.enabled||!["none","ended","unavailable"].includes(external.status)){
-      externalFields.push(
-        {fieldtype:"Section Break",label:"Manage Participants"},
-        {fieldtype:"Data",fieldname:"external_number",label:"Participant Phone Number",description:"International format, including country code"},
-        {fieldtype:"Data",fieldname:"external_status",label:"Participant Status",read_only:1,default:external.status+(external.destination?" | "+external.destination:"")},
-        {fieldtype:"Button",fieldname:"external_add",label:"Add Participant",hidden:!external.enabled||!["none","ended"].includes(external.status),click:()=>{
-          const destination=String(panel.get_value("external_number")||"").trim();
-          if(!/^\\+[1-9][0-9]{7,14}$/.test(destination))return frappe.msgprint("Enter a valid international phone number.");
-          frappe.confirm("Add this participant to the current conversation? Confirm that the existing participants agree.",()=>runExternal(async()=>{
-            await rpc("voice_external_conference.invite",{root_call_sid:state.root_call_sid,destination,confirm:"ADD PARTICIPANT"});
-            frappe.show_alert("Participant invitation sent.");
-          }));
-        }},
-        {fieldtype:"Button",fieldname:"external_refresh",label:"Check Participant Status",click:()=>runExternal(async()=>{})},
-        {fieldtype:"Button",fieldname:"external_remove",label:"Remove Participant",hidden:!["ringing","connecting","connected"].includes(external.status),click:()=>{
-          frappe.confirm("Disconnect only the added participant?",()=>runExternal(async()=>{
-            const result=await rpc("voice_external_conference.remove",{root_call_sid:state.root_call_sid,confirm:"REMOVE PARTICIPANT"});
-            frappe.show_alert(result.status==="removed"?"Participant removed":"Removal pending. Check participant status.");
-          }));
-        }},
-        {fieldtype:"Section Break",label:"Call Controls"}
-      );
+    const run=async(action)=>{
+      if(busy||!alive())return;
+      busy=true;
+      try{await action();await refresh();}
+      catch(e){if(alive()){external={...external,status:"unavailable",enabled:false};draw();}}
+      finally{busy=false;}
+    };
+    const keys=panel.fields_dict.participant_keypad.$wrapper;
+    const grid=$("<div>").addClass("abenext-conference-keys").appendTo(keys);
+    for(const [digit,letters] of [["1",""],["2","ABC"],["3","DEF"],["4","GHI"],["5","JKL"],["6","MNO"],["7","PQRS"],["8","TUV"],["9","WXYZ"],["*",""],["0","+"],["#",""]]){
+      const key=$("<button>").attr({type:"button"}).addClass("btn btn-default").appendTo(grid);
+      $("<strong>").text(digit).appendTo(key);$("<small>").text(letters).appendTo(key);
+      key.on("click",()=>panel.set_value("external_number",String(panel.get_value("external_number")||"")+digit));
     }
-    const panel=new frappe.ui.Dialog({title:mode==="transfer"?"Transfer / Conference Controls":"Conference Controls",fields:[
-      ...externalFields,
-      {fieldtype:"Button",fieldname:"hold",label:state.held?"Resume Customer":"Hold Customer",click:async()=>{
-        const result=await rpc("voice_session.hold_customer",{root_call_sid:state.root_call_sid,hold:state.held?"false":"true"});
-        state.held=result.hold;
-        panel.set_df_property("hold","label",state.held?"Resume Customer":"Hold Customer");
-      }},
-      {fieldtype:"Button",fieldname:"record_start",label:"Start Recording",click:()=>{
-        frappe.confirm("Do you consent to recording this call? Customer consent is also required.",async()=>{
-          try{await rpc("voice_recording_controls.start",{root_call_sid:state.root_call_sid,agent_consent:"true"});frappe.show_alert("Recording started");}
-          catch(e){frappe.msgprint("Recording unavailable or consent missing.");}
-        });
-      }},
-      {fieldtype:"Button",fieldname:"record_stop",label:"Stop Recording",click:async()=>{
-        try{await rpc("voice_recording_controls.stop",{root_call_sid:state.root_call_sid});frappe.show_alert("Recording stopped");}
-        catch(e){frappe.msgprint("Unable to stop recording.");}
-      }},
-      {fieldtype:"Select",fieldname:"target",label:"Transfer Agent",options:["",...state.targets].join("\n")},
-      {fieldtype:"Select",fieldname:"mode",label:"Transfer Mode",options:"warm\nblind",default:"warm"},
-      {fieldtype:"Button",fieldname:"invite",label:"Invite Agent",click:async()=>{
-        const target=panel.get_value("target");
-        if(!target)return frappe.msgprint("Select an agent.");
-        const mode=panel.get_value("mode");
-        await rpc("voice_transfer_state.invite",{root_call_sid:state.root_call_sid,target_user:target,mode});
-        frappe.show_alert(mode==="warm"?"Customer on hold. Consult the target, then complete transfer.":"Customer on hold. Waiting for target to answer.");
-        if(mode==="blind"){
-          for(let attempt=0;attempt<30;attempt++){
-            await new Promise(resolve=>setTimeout(resolve,2000));
-            const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
-            if(result.status==="joined"){
-              const done=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
-              frappe.show_alert(done.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");
-              panel.hide();return;
-            }
-            if(result.status==="ended"){
-              await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
-              frappe.show_alert("Target unavailable; transfer cancelled");return;
-            }
-            if(result.status!=="pending")return;
-          }
-          frappe.msgprint("Transfer still pending. Check status or cancel.");
-        }
-      }},
-      {fieldtype:"Button",fieldname:"complete",label:"Complete Transfer",click:async()=>{
-        const result=await rpc("voice_transfer_state.complete",{root_call_sid:state.root_call_sid});
-        frappe.show_alert(result.status==="transferred"?"Transfer completed":"Transfer requires reconciliation");panel.hide();
-      }},
-      {fieldtype:"Button",fieldname:"transfer_status",label:"Check Transfer Status",click:async()=>{
-        const result=await rpc("voice_transfer_state.status",{root_call_sid:state.root_call_sid});
-        frappe.msgprint("Transfer: "+result.status);
-      }},
-      {fieldtype:"Button",fieldname:"transfer_cancel",label:"Cancel Transfer",click:async()=>{
-        const result=await rpc("voice_transfer_state.cancel",{root_call_sid:state.root_call_sid});
-        frappe.show_alert(result.status==="cancelled"?"Transfer cancelled":"Cancellation pending");
-      }}
-    ]});panel.show();
-    panel.$wrapper.one("hidden.bs.modal",stopExternal);
-    if(externalFields.length){
-      const tick=async()=>{
-        if(!activeExternal()){stopExternal();return;}
-        if(!externalBusy&&["ringing","connecting","connected","uncertain","transfer_pending"].includes(external.status)){
-          externalBusy=true;
-          try{await refreshExternal();}
-          catch(e){if(activeExternal()){panel.set_value("external_status","Status unavailable — retrying");panel.set_df_property("external_add","hidden",true);}}
-          finally{externalBusy=false;}
-        }
-        if(activeExternal())externalTimer=setTimeout(tick,5000);
-      };
-      externalTimer=setTimeout(tick,5000);
+    const actions=$("<div>").addClass("abenext-conference-keys").appendTo(keys);
+    for(const [label,change] of [["+",v=>"+"+v.replace(/^\+/,"")],["Backspace",v=>v.slice(0,-1)],["Clear",()=> ""]]){
+      $("<button>").attr("type","button").addClass("btn btn-default").text(__(label)).appendTo(actions).on("click",()=>panel.set_value("external_number",change(String(panel.get_value("external_number")||""))));
     }
+    panel.show();draw();
+    panel.$wrapper.one("hidden.bs.modal",()=>{closed=true;clearTimeout(timer);});
+    await run(async()=>{});
+    const tick=async()=>{
+      if(!alive())return;
+      if(!["none","ended"].includes(external.status))await run(async()=>{});
+      if(alive())timer=setTimeout(tick,5000);
+    };
+    if(alive())timer=setTimeout(tick,5000);
   }
   function renderKeypad(root) {
     root.empty();
