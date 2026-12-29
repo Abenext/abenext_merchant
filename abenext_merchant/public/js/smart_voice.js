@@ -525,20 +525,24 @@
       external={enabled:false,status:"unavailable"};
     }
     if(call!==connection||connection.status()!=="open")return;
-    let externalBusy=false;
+    let externalBusy=false, externalClosed=false, externalTimer;
+    const activeExternal=()=>!externalClosed&&call===connection&&connection.status()==="open";
+    const stopExternal=()=>{externalClosed=true;clearTimeout(externalTimer);};
     const externalFields=[];
     const refreshExternal=async()=>{
-      if(call!==connection||connection.status()!=="open")return;
-      external=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
+      if(!activeExternal())return;
+      const result=await rpc("voice_external_conference.status",{root_call_sid:state.root_call_sid});
+      if(!activeExternal())return;
+      external=result;
       panel.set_value("external_status",external.status+(external.destination?" | "+external.destination:""));
       panel.set_df_property("external_add","hidden",!external.enabled||!["none","ended"].includes(external.status));
       panel.set_df_property("external_remove","hidden",!["ringing","connecting","connected"].includes(external.status));
     };
     const runExternal=async(action)=>{
-      if(externalBusy||call!==connection||connection.status()!=="open")return;
+      if(externalBusy||!activeExternal())return;
       externalBusy=true;
       try{await action();await refreshExternal();}
-      catch(e){frappe.msgprint("Participant operation could not be confirmed. Refresh status before retrying.");}
+      catch(e){if(activeExternal()){panel.set_value("external_status","Status unavailable — refresh before retrying");panel.set_df_property("external_add","hidden",true);frappe.msgprint("Participant operation could not be confirmed. Refresh status before retrying.");}}
       finally{externalBusy=false;}
     };
     if(external.enabled||!["none","ended","unavailable"].includes(external.status)){
@@ -620,6 +624,20 @@
         frappe.show_alert(result.status==="cancelled"?"Transfer cancelled":"Cancellation pending");
       }}
     ]});panel.show();
+    panel.$wrapper.one("hidden.bs.modal",stopExternal);
+    if(externalFields.length){
+      const tick=async()=>{
+        if(!activeExternal()){stopExternal();return;}
+        if(!externalBusy&&["ringing","connecting","connected","uncertain","transfer_pending"].includes(external.status)){
+          externalBusy=true;
+          try{await refreshExternal();}
+          catch(e){if(activeExternal()){panel.set_value("external_status","Status unavailable — retrying");panel.set_df_property("external_add","hidden",true);}}
+          finally{externalBusy=false;}
+        }
+        if(activeExternal())externalTimer=setTimeout(tick,5000);
+      };
+      externalTimer=setTimeout(tick,5000);
+    }
   }
   function renderKeypad(root) {
     root.empty();
