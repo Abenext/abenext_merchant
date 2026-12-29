@@ -20,8 +20,12 @@ def invite(root_call_sid, destination, confirm=None):
     with frappe.cache().lock("aripay-transfer-"+root,timeout=120,blocking_timeout=5):
         client,state=context(root)
         conference,customer=authorize(client,state)
-        if pending(root):
-            frappe.throw("Finish the pending transfer first.")
+        journal=pending(root)
+        if journal and external_state(client,provider,state,journal)=="ended":
+            from .voice_transfer_state import clear
+            clear(root)
+        elif journal:
+            frappe.throw("Finish the pending invitation or transfer first.")
         with frappe.cache().lock("aripay-recording-"+conference,timeout=60,blocking_timeout=5):
             require_current(state)
             authorize(client,state)
@@ -55,8 +59,10 @@ def invite(root_call_sid, destination, confirm=None):
 
 
 def external_state(client,provider,state,journal):
-    if not journal or journal.get("status") not in ("external_invited","external_removing"):
-        return "uncertain" if journal and journal.get("status")=="external_uncertain" else "none"
+    if not journal:
+        return "none"
+    if journal.get("status") not in ("external_invited","external_removing"):
+        return "uncertain" if journal.get("status")=="external_uncertain" else "transfer_pending"
     if (journal.get("source_user"),journal.get("source_call_sid"),journal.get("customer_call_sid"),journal.get("conference_sid"))!=(state.agent,state.agent_call_sid,state.customer_call_sid,state.conference_sid):
         raise ValueError("Invitation ownership mismatch")
     target=sid(journal.get("target_call_sid"),"CA")
@@ -67,7 +73,8 @@ def external_state(client,provider,state,journal):
         raise ValueError("External leg mismatch")
     from .voice_transfer_policy import TERMINAL
     if leg.status in TERMINAL:
-        return "ended"
+        members=client.conferences(state.conference_sid).participants.list(limit=10)
+        return "connecting" if any(m.call_sid==target for m in members) else "ended"
     if leg.status!="in-progress":
         return "ringing"
     members=client.conferences(state.conference_sid).participants.list(limit=10)
@@ -101,7 +108,7 @@ def remove(root_call_sid,confirm=None):
         authorize(client,state)
         journal=pending(root)
         result=external_state(client,provider,state,journal)
-        if result in ("none","uncertain"):
+        if result in ("none","uncertain","transfer_pending"):
             frappe.throw("No verified external participant can be removed.")
         from .voice_transfer_state import save,clear
         if result!="ended":
