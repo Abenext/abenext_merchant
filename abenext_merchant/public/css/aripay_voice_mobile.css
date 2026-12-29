@@ -74,7 +74,9 @@
 .aripay-mobile-dialer [data-fieldname="caller_caption"]{margin-bottom:8px}
 .aripay-mobile-dialer [data-fieldname="recording_consent"]{padding:9px 11px;border:1px solid var(--border-color);border-radius:10px;margin:8px 0 12px}
 .aripay-mobile-dialer [data-fieldname="recording_consent"] .checkbox{margin:0}
-.aripay-mobile-dialer .abenext-dialer-tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;padding:10px 6px;border:1px solid var(--border-color);border-radius:14px;background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-dialer-tools{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:10px 6px;border:1px solid var(--border-color);border-radius:14px;background:var(--control-bg)}
+.aripay-mobile-dialer .abenext-dialer-tool[data-action="conference"] .abenext-tool-icon{color:#15803d;border-color:#15803d}
+.aripay-mobile-dialer .abenext-dialer-tool[data-action="conference"] .abenext-tool-label{font-size:10px;white-space:normal}
 .aripay-mobile-dialer .abenext-dialer-tool{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;color:var(--text-color);padding:3px 0;min-width:0;cursor:pointer}
 .aripay-mobile-dialer .abenext-tool-icon{width:42px;height:42px;display:grid;place-items:center;border:1px solid var(--border-color);border-radius:11px;background:var(--card-bg,var(--fg-color));color:var(--primary,var(--text-color))}
 .aripay-mobile-dialer .abenext-tool-label{font-size:11px;line-height:1.25;text-align:center}
