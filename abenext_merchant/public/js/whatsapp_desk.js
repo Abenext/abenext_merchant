@@ -240,7 +240,7 @@
     pane.show();pane.disable_primary_action();refresh();
   }
   function makeButton(){
-    if(document.getElementById("abenext-floating-whatsapp"))return;
+    if(!document.body||document.getElementById("abenext-floating-whatsapp"))return;
     button=document.createElement("button");
     button.id="abenext-floating-whatsapp";button.type="button";button.className="abenext-float-button abenext-float-whatsapp";
     button.title=__("WhatsApp Inbox");button.setAttribute("aria-label",__("WhatsApp Inbox"));
@@ -249,8 +249,9 @@
     button.appendChild(badge);button.addEventListener("click",()=>open());document.body.appendChild(button);
   }
   function update(data){
-    if(!data.allowed){button?.remove();return;}
-    makeButton();badge.hidden=!data.enabled||!data.unread;badge.textContent=data.unread>99?"99+":String(data.unread||0);
+    makeButton();
+    if(!badge)return;
+    badge.hidden=!data.allowed||!data.enabled||!data.unread;badge.textContent=data.allowed?(data.unread>99?"99+":String(data.unread||0)):"";
   }
   async function poll(){
     if(busy||document.hidden)return;
@@ -262,7 +263,7 @@
       const data=await rpc("recent");let pilot={};
       try{pilot=await twilio("recent");}catch(e){}
       update({...data,allowed:data.allowed||pilot.allowed});
-      if(!data.allowed&&!pilot.allowed)return frappe.msgprint(__("WhatsApp access denied."));
+      if(!data.allowed&&!pilot.allowed)return frappe.msgprint(__("WhatsApp is not enabled for your user yet. Contact your System Manager for an authorized assignment."));
       if(!data.enabled&&!pilot.allowed)return frappe.msgprint(__("WhatsApp chat is not configured."));
       if(dialog)dialog.hide();
       dialog=new frappe.ui.Dialog({title:__("WhatsApp Inbox"),size:"large",fields:[{fieldname:"body",fieldtype:"HTML"}]});
@@ -307,9 +308,9 @@
       pane.show();list.scrollTop(list[0].scrollHeight);poll();
     }catch(e){frappe.msgprint(__("Conversation unavailable."));}
   }
-  frappe.after_ajax(()=>{
-    if(started||!frappe.session||frappe.session.user==="Guest")return;
-    started=true;poll();window.setInterval(poll,60000);
+  function initialize(){
+    if(started||!frappe.session?.user||frappe.session.user==="Guest"||!document.body)return;
+    started=true;makeButton();poll();window.setInterval(poll,60000);
     if(frappe.realtime?.on)frappe.realtime.on(chatEvent,event=>{
       if(activePilotRefresh)activePilotRefresh();
       if(event?.kind==="incoming"&&!activePilotRefresh){
@@ -317,5 +318,8 @@
         poll();
       }
     });
-  });
+  }
+  frappe.after_ajax(initialize);
+  if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",initialize,{once:true});
+  else initialize();
 })();
