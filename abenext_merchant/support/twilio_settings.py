@@ -464,7 +464,8 @@ WHATSAPP_FLAGS={
 def whatsapp_activation_status():
     require_manager()
     return {"flags":{k:frappe.conf.get(v) in (1,"1",True) for k,v in WHATSAPP_FLAGS.items()},
-        "routing":"first_available","mode":"authorized_test_only",
+        "routing":"first_available","mode":"live_chat" if frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True) else "authorized_test_only",
+        "live_chat":frappe.conf.get("merchant_twilio_whatsapp_live_chat_enabled") in (1,"1",True),
         "chat_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_chat.message",
         "voice_webhook":base_url()+"/api/method/abenext_merchant.support.twilio_whatsapp_voice.incoming"}
 
